@@ -64,10 +64,10 @@ export function AppI18nProvider({ children }: { children: React.ReactNode }) {
   const applyLocale = React.useCallback(async (nextLocale: AppLocale, persist: boolean) => {
     const request = ++localeRequestRef.current;
     const normalized = normalizeAppLocale(nextLocale);
+    if (persist) {
+      writeLocaleCookie(normalized);
+    }
     if (normalized === localeRef.current) {
-      if (persist) {
-        writeLocaleCookie(normalized);
-      }
       applyDocumentLocale(normalized);
       return;
     }
@@ -79,9 +79,6 @@ export function AppI18nProvider({ children }: { children: React.ReactNode }) {
     localeRef.current = normalized;
     setLocaleState(normalized);
     setLocaleMessages(nextMessages);
-    if (persist) {
-      writeLocaleCookie(normalized);
-    }
     applyDocumentLocale(normalized);
   }, []);
 
