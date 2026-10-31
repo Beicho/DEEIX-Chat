@@ -180,6 +180,9 @@ export function NavUser({
               <DropdownMenuItem onSelect={navigateFromMenu("/setting/general")}>
                 {t("settings")}
               </DropdownMenuItem>
+              <DropdownMenuItem onSelect={navigateFromMenu("/setting/account?security=password")}>
+                {t("changePassword")}
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={openAnnouncementsFromMenu}>
                 <span className="min-w-0 flex-1 truncate">{t("announcements")}</span>
                 <span className="ml-auto flex size-4 shrink-0 items-center justify-center">

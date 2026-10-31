@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM node:24-bookworm-slim AS frontend-builder
+FROM node:24.22.1-bookworm-slim AS frontend-builder
 
 WORKDIR /src
 
@@ -36,7 +36,7 @@ RUN --mount=type=cache,id=next-cache,target=/src/frontend/.next/cache \
     pnpm build
 
 
-FROM golang:1.26.5-bookworm AS backend-builder
+FROM golang:1.26.10-bookworm AS backend-builder
 
 WORKDIR /src/backend
 
@@ -58,8 +58,8 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     VERSION="$(cat /src/VERSION)" \
     && if [ -z "${BUILD_TIME}" ]; then BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; fi \
-    && CGO_ENABLED=1 \
-       go build -trimpath \
+    && CGO_ENABLED=1 GOMAXPROCS=2 \
+       go build -p=2 -trimpath \
        -ldflags="-s -w -X github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/buildinfo.Version=${VERSION} -X github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/buildinfo.Commit=${GIT_COMMIT} -X github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/buildinfo.BuildTime=${BUILD_TIME}" \
        -o /out/deeix-chat ./cmd/server
 

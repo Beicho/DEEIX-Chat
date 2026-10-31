@@ -210,7 +210,6 @@ export type ChangePasswordPayload = {
   newPassword: string;
   verificationMethod?: SecurityVerificationMethod;
   code?: string;
-  revokeOtherSessions?: boolean;
 };
 
 export type ChangePasswordData = {

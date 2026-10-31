@@ -1,6 +1,9 @@
 {
   "adminTitle": "管理",
   "sections": {
+    "dashboard": "仪表盘",
+    "invitations": "邀请码",
+    "upstreams": "上游",
     "statistics": "统计",
     "accounts": "账户",
     "security": "多账号",

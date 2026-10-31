@@ -8,6 +8,8 @@ import { CircleArrowUp } from "lucide-react";
 
 import packageMeta from "@/package.json";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useRouter } from "next/navigation";
 import { ADMIN_SECTIONS, type AdminSection } from "@/features/admin/model/admin-sections";
 import { AdminUpdateTooltipContent } from "@/features/admin/components/admin-update-tooltip-content";
 import {
@@ -62,6 +64,7 @@ export function AdminSidebar({
   const t = useTranslations("adminUsers");
   const tAbout = useTranslations("adminUsers.aboutPage");
   const pathname = usePathname();
+  const router = useRouter();
   const activeSection = resolveActiveSectionFromPath(pathname, basePath);
   const activeLinkRef = React.useRef<HTMLAnchorElement | null>(null);
   const cachedLatestRelease = React.useSyncExternalStore(
@@ -78,22 +81,43 @@ export function AdminSidebar({
   );
 
   React.useEffect(() => {
-    activeLinkRef.current?.scrollIntoView({
-      block: "nearest",
-      inline: "center",
-    });
+    const link = activeLinkRef.current;
+    const nav = link?.parentElement;
+    if (!link || !nav) return;
+    const top = link.offsetTop - nav.offsetTop;
+    if (top < nav.scrollTop) nav.scrollTop = top;
+    if (top + link.offsetHeight > nav.scrollTop + nav.clientHeight) {
+      nav.scrollTop = top + link.offsetHeight - nav.clientHeight;
+    }
   }, [activeSection]);
 
   return (
-    <aside className="w-full shrink-0 xl:max-w-64">
+    <aside className="w-full shrink-0 xl:w-52">
       <div className="space-y-3 xl:sticky xl:top-6 xl:space-y-5">
         <div className="flex h-9 items-center px-1 xl:h-10">
           <h1 className="text-xl font-semibold tracking-normal xl:text-2xl">{t("adminTitle")}</h1>
         </div>
 
+        <div className="xl:hidden">
+          <Select value={activeSection} onValueChange={(id) => {
+            const section = ADMIN_SECTIONS.find((item) => item.id === id);
+            if (section) router.push(`${basePath}${section.href}`);
+          }}>
+            <SelectTrigger className="h-11 w-full" aria-label={t("adminTitle")}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="max-h-[65dvh]">
+              {ADMIN_SECTIONS.map((item) => (
+                <SelectItem key={item.id} value={item.id} className="min-h-10">
+                  {sectionLabel(item.id, item.label)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <nav
           aria-label={t("adminTitle")}
-          className="flex gap-1.5 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [-ms-overflow-style:none] xl:grid xl:gap-1 xl:overflow-visible xl:pb-0 [&::-webkit-scrollbar]:hidden"
+          className="relative hidden max-h-[calc(100dvh-12rem)] gap-1 overflow-y-auto overscroll-contain pr-1 xl:grid"
         >
           {ADMIN_SECTIONS.map((item) => {
             const active = item.id === activeSection;
@@ -106,7 +130,7 @@ export function AdminSidebar({
                 prefetch={false}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "relative flex h-8 shrink-0 scroll-mx-3 items-center justify-between gap-2 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors xl:h-9 xl:w-full xl:px-3.5",
+                  "relative flex min-h-10 shrink-0 items-center justify-between gap-2 whitespace-nowrap rounded-md px-3 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring xl:w-full",
                   active
                     ? "bg-sidebar-accent text-sidebar-accent-foreground"
                     : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",

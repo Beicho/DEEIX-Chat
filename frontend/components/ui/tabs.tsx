@@ -26,12 +26,12 @@ function Tabs({
 }
 
 const tabsListVariants = cva(
-  "group/tabs-list inline-flex w-fit items-center justify-center gap-1 rounded-full bg-muted/40 p-1 text-muted-foreground group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col",
+  "group/tabs-list inline-flex w-fit max-w-full items-center justify-start overflow-x-auto overscroll-x-contain gap-1 rounded-full bg-muted/40 p-1 text-muted-foreground group-data-[orientation=vertical]/tabs:h-fit group-data-[orientation=vertical]/tabs:flex-col",
   {
     variants: {
       variant: {
         default: "",
-        line: "",
+        line: "rounded-none border-b bg-transparent p-0",
       },
     },
     defaultVariants: {
@@ -64,7 +64,7 @@ function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "relative inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap text-foreground/60 transition-colors group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start hover:text-foreground focus-visible:text-foreground focus-visible:ring-0! focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-pure data-[state=active]:text-pure-foreground data-[state=active]:shadow-xs dark:text-muted-foreground dark:hover:text-foreground dark:focus-visible:text-foreground dark:data-[state=active]:bg-pure dark:data-[state=active]:text-pure-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
+        "relative inline-flex flex-1 items-center justify-center gap-1.5 min-h-9 shrink-0 rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap text-foreground/60 transition-colors group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start hover:text-foreground focus-visible:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-pure data-[state=active]:text-pure-foreground data-[state=active]:shadow-xs group-data-[variant=line]/tabs-list:rounded-none group-data-[variant=line]/tabs-list:border-b-2 group-data-[variant=line]/tabs-list:border-transparent group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:shadow-none group-data-[variant=line]/tabs-list:data-[state=active]:border-foreground dark:text-muted-foreground dark:hover:text-foreground dark:focus-visible:text-foreground dark:data-[state=active]:bg-pure dark:data-[state=active]:text-pure-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-3.5",
         className
       )}
       {...props}

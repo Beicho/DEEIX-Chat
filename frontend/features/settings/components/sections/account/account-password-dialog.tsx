@@ -34,7 +34,7 @@ export function ChangePasswordDialog({
   verificationMethods: SecurityVerificationMethod[];
   required?: boolean;
   onSendCode: (method: SecurityVerificationMethod) => Promise<void>;
-  onSubmit: (payload: { currentPassword: string; newPassword: string; verificationMethod: SecurityVerificationMethod; code: string; revokeOtherSessions: boolean }) => Promise<void>;
+  onSubmit: (payload: { currentPassword: string; newPassword: string; verificationMethod: SecurityVerificationMethod; code: string }) => Promise<void>;
 }) {
   const t = useTranslations("settings.accountPage.securityDialog.password");
   const common = useTranslations("settings.accountPage.securityDialog.common");
@@ -69,11 +69,11 @@ export function ChangePasswordDialog({
     const payload = { currentPassword: currentPasswordValue, newPassword };
     const method = verificationMethods[0] ?? "none";
     if (required) {
-      void onSubmit({ ...payload, verificationMethod: "none", code: "", revokeOtherSessions: false });
+      void onSubmit({ ...payload, verificationMethod: "none", code: "" });
       return;
     }
     if (method === "none") {
-      void onSubmit({ ...payload, verificationMethod: method, code: "", revokeOtherSessions: false });
+      void onSubmit({ ...payload, verificationMethod: method, code: "" });
       return;
     }
     setSelectedVerificationMethod(method);
@@ -95,7 +95,7 @@ export function ChangePasswordDialog({
           <div className="space-y-4">
             {passwordEnabled ? (
               <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">{t("labels.currentPassword")}</p>
+                <label htmlFor="current-password" className="text-xs text-muted-foreground">{t("labels.currentPassword")}</label>
                 <Input
                   id="current-password"
                   type="password"
@@ -107,7 +107,7 @@ export function ChangePasswordDialog({
               </div>
             ) : null}
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">{passwordLabel}</p>
+              <label htmlFor="new-password" className="text-xs text-muted-foreground">{passwordLabel}</label>
               <Input
                 id="new-password"
                 type="password"
@@ -145,7 +145,7 @@ export function ChangePasswordDialog({
         sendingCode={sendingCode}
         resendCooldownSeconds={resendCooldownSeconds}
         onSendCode={onSendCode}
-        onSubmit={(code, method) => onSubmit({ ...(pendingPayload ?? { currentPassword: currentPasswordValue, newPassword }), verificationMethod: method, code, revokeOtherSessions: false })}
+        onSubmit={(code, method) => onSubmit({ ...(pendingPayload ?? { currentPassword: currentPasswordValue, newPassword }), verificationMethod: method, code })}
       />
     </>
   );

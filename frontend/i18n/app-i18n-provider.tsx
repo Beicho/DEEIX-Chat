@@ -14,7 +14,7 @@ type AppI18nContextValue = {
 
 const AppI18nContext = React.createContext<AppI18nContextValue | null>(null);
 
-function readLocaleCookie(): AppLocale | null {
+export function readLocaleCookie(): AppLocale | null {
   if (typeof document === "undefined") {
     return null;
   }
@@ -25,7 +25,12 @@ function readLocaleCookie(): AppLocale | null {
   if (!raw) {
     return null;
   }
-  return normalizeAppLocale(decodeURIComponent(raw.slice(LOCALE_COOKIE_NAME.length + 1)));
+  try {
+    const value = decodeURIComponent(raw.slice(LOCALE_COOKIE_NAME.length + 1));
+    return /^(zh|en)([-_]|$)/i.test(value) ? normalizeAppLocale(value) : null;
+  } catch {
+    return null;
+  }
 }
 
 function readBrowserLocale(): AppLocale {
@@ -54,8 +59,10 @@ export function AppI18nProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = React.useState<AppLocale>(DEFAULT_LOCALE);
   const [localeMessages, setLocaleMessages] = React.useState<AppMessages>(DEFAULT_MESSAGES);
   const localeRef = React.useRef<AppLocale>(DEFAULT_LOCALE);
+  const localeRequestRef = React.useRef(0);
 
   const applyLocale = React.useCallback(async (nextLocale: AppLocale, persist: boolean) => {
+    const request = ++localeRequestRef.current;
     const normalized = normalizeAppLocale(nextLocale);
     if (normalized === localeRef.current) {
       if (persist) {
@@ -66,6 +73,9 @@ export function AppI18nProvider({ children }: { children: React.ReactNode }) {
     }
 
     const nextMessages = await loadLocaleMessages(normalized);
+    if (request !== localeRequestRef.current) {
+      return;
+    }
     localeRef.current = normalized;
     setLocaleState(normalized);
     setLocaleMessages(nextMessages);

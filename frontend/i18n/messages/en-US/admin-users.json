@@ -1,6 +1,9 @@
 {
   "adminTitle": "Admin",
   "sections": {
+    "dashboard": "Dashboard",
+    "invitations": "Invitation codes",
+    "upstreams": "Upstreams",
     "statistics": "Statistics",
     "accounts": "Accounts",
     "security": "Multi-account",

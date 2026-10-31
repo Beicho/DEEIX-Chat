@@ -69,7 +69,7 @@ type UseSettingsAccountResult = {
   setCurrentEmailVerificationDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setDeleteDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
   handleSendPasswordCode: (method: SecurityVerificationMethod) => Promise<void>;
-  handleChangePassword: (payload: { currentPassword: string; newPassword: string; verificationMethod: SecurityVerificationMethod; code: string; revokeOtherSessions: boolean }) => Promise<void>;
+  handleChangePassword: (payload: { currentPassword: string; newPassword: string; verificationMethod: SecurityVerificationMethod; code: string }) => Promise<void>;
   handleSendEmailBootstrapCode: (email: string) => Promise<void>;
   handleCompleteEmailBootstrap: (payload: { email: string; code: string }) => Promise<void>;
   handleSendCurrentEmailVerificationCode: () => Promise<void>;
@@ -133,6 +133,7 @@ export function useSettingsAccount(): UseSettingsAccountResult {
   const [sendingPasswordCode, setSendingPasswordCode] = React.useState(false);
   const [revokingSessionID, setRevokingSessionID] = React.useState("");
   const [passwordDialogOpen, setPasswordDialogOpen] = React.useState(false);
+
   const [emailDialogOpen, setEmailDialogOpen] = React.useState(false);
   const [currentEmailVerificationDialogOpen, setCurrentEmailVerificationDialogOpen] = React.useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
@@ -160,6 +161,13 @@ export function useSettingsAccount(): UseSettingsAccountResult {
     const timer = window.setInterval(() => setCooldownNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [currentEmailCodeCooldownSeconds, deleteCodeCooldownSeconds, emailCodeCooldownSeconds, passwordCodeCooldownSeconds]);
+
+
+  React.useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("security") === "password") {
+      setPasswordDialogOpen(true);
+    }
+  }, []);
 
   const startPasswordCodeCooldown = React.useCallback(() => {
     const now = Date.now();
@@ -256,7 +264,7 @@ export function useSettingsAccount(): UseSettingsAccountResult {
     }
   }, [passwordCodeCooldownSeconds, sendingPasswordCode, startPasswordCodeCooldown, t, translateError]);
 
-  const handleChangePassword = React.useCallback(async (payload: { currentPassword: string; newPassword: string; verificationMethod: SecurityVerificationMethod; code: string; revokeOtherSessions: boolean }) => {
+  const handleChangePassword = React.useCallback(async (payload: { currentPassword: string; newPassword: string; verificationMethod: SecurityVerificationMethod; code: string }) => {
     if (changingPassword) {
       return;
     }
@@ -271,17 +279,16 @@ export function useSettingsAccount(): UseSettingsAccountResult {
         newPassword: payload.newPassword,
         verificationMethod: payload.verificationMethod,
         code: payload.code,
-        revokeOtherSessions: payload.revokeOtherSessions,
       });
       toast.success(t("passwordChanged"), { description: t("passwordChangedDescription") });
       setPasswordDialogOpen(false);
-      await loadAccountData();
+      clearSessionAndRedirectToLogin();
     } catch (error) {
       toast.error(t("changePasswordFailed"), { description: translateError(error, t("retryLater")) });
     } finally {
       setChangingPassword(false);
     }
-  }, [changingPassword, loadAccountData, t, translateError]);
+  }, [changingPassword, t, translateError]);
 
   const handleSendEmailBootstrapCode = React.useCallback(async (email: string) => {
     if (sendingEmailCode || emailCodeCooldownSeconds > 0) return;

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { useAppLocale } from "@/i18n/app-i18n-provider";
+import { readLocaleCookie, useAppLocale } from "@/i18n/app-i18n-provider";
 import { normalizeAppLocale } from "@/i18n/config";
 import { useAuthSession } from "@/shared/auth/auth-session-context";
 
@@ -22,7 +22,9 @@ export function UserLocaleSync(): null {
       return;
     }
     syncedUserLocaleRef.current = syncKey;
-    void setLocale(nextLocale);
+    // A language selected in this browser takes precedence over an older
+    // profile response, including after session refresh or failed persistence.
+    void setLocale(readLocaleCookie() ?? nextLocale);
   }, [setLocale, user?.initialSecurityRequired, user?.locale, user?.publicID, userStatus]);
 
   return null;
