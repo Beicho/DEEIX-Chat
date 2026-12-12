@@ -13,6 +13,7 @@ export function useMessageBookmark(messages: ChatAreaMessage[]) {
   const t = useTranslations("chat.bookmarks");
   const resolveErrorMessage = useLocalizedErrorMessage();
   const [overrides, setOverrides] = React.useState<Record<string, boolean>>({});
+  const pending = React.useRef(new Set<string>());
   const activeIDs = React.useMemo(() => new Set(messages.map((item) => item.publicID)), [messages]);
   const activeIDsRef = React.useRef(activeIDs);
   const activeIDsKey = React.useMemo(() => Array.from(activeIDs).join("|"), [activeIDs]);
@@ -33,7 +34,7 @@ export function useMessageBookmark(messages: ChatAreaMessage[]) {
 
   const getBookmarked = React.useCallback(
     (item: ChatAreaMessage) => {
-      if (Object.prototype.hasOwnProperty.call(overrides, item.publicID)) {
+      if (Object.hasOwn(overrides, item.publicID)) {
         return Boolean(overrides[item.publicID]);
       }
       return Boolean(item.bookmarked);
@@ -44,10 +45,11 @@ export function useMessageBookmark(messages: ChatAreaMessage[]) {
   const onToggleMessageBookmark = React.useCallback(
     async (publicID: string) => {
       const target = messages.find((item) => item.publicID === publicID);
-      if (!target) {
+      if (!target || pending.current.has(publicID)) {
         return;
       }
 
+      pending.current.add(publicID);
       const previous = getBookmarked(target);
       const next = !previous;
       setOverrides((prev) => ({
@@ -64,18 +66,22 @@ export function useMessageBookmark(messages: ChatAreaMessage[]) {
         const result = next
           ? await setMessageBookmark(token, publicID, { bookmarked: true })
           : await deleteMessageBookmark(token, publicID);
+        if (!activeIDsRef.current.has(publicID)) return;
         setOverrides((prev) => ({
           ...prev,
           [publicID]: Boolean(result.bookmarked),
         }));
         toast.success(result.bookmarked ? t("saved") : t("removed"));
       } catch (error) {
+        if (!activeIDsRef.current.has(publicID)) return;
         setOverrides((prev) => ({
           ...prev,
           [publicID]: previous,
         }));
         const description = resolveErrorMessage(error, t("retryLater"));
         toast.error(t("failed"), { description });
+      } finally {
+        pending.current.delete(publicID);
       }
     },
     [getBookmarked, messages, resolveErrorMessage, t],

@@ -286,7 +286,7 @@ export function TableToolbar({
   return (
     <section
       className={cn(
-        "flex min-h-10 flex-nowrap items-center gap-1.5 overflow-x-auto overscroll-x-contain px-0.5 py-1 [scrollbar-width:none] [-ms-overflow-style:none] md:gap-3 [&::-webkit-scrollbar]:hidden",
+        "flex min-h-10 flex-wrap items-center gap-1.5 px-0.5 py-1 md:gap-3",
         className,
       )}
     >
@@ -435,7 +435,7 @@ export function TableToolbar({
         )}
       </div>
 
-      <div className="ml-auto flex min-h-8 shrink-0 items-center gap-1 md:gap-1">
+      <div className="ml-auto flex min-h-8 max-w-full flex-wrap items-center justify-end gap-1">
         <ToolbarButton
           onClick={onRefresh}
           disabled={refreshDisabled ?? loading}

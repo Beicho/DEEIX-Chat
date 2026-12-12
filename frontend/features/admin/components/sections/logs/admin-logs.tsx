@@ -995,7 +995,7 @@ export function AdminLogsPage() {
       </div>
 
       <Tabs defaultValue={initialTab} className="space-y-3">
-        <TabsList variant="line">
+        <TabsList variant="line" className="flex-wrap gap-y-0 *:flex-auto">
           <TabsTrigger value="audit">{t("tabs.audit")}</TabsTrigger>
           <TabsTrigger value="usage">{t("tabs.usage")}</TabsTrigger>
           <TabsTrigger value="auth">{t("tabs.auth")}</TabsTrigger>

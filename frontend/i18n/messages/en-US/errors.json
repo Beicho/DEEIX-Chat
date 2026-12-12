@@ -124,9 +124,13 @@
   "conversation": {
     "invalidId": "Invalid conversation ID.",
     "invalidTitle": "Invalid conversation title.",
+    "messageDeleteRootInvalid": "The first message of a conversation cannot be deleted.",
+    "messageDeleteStateInvalid": "Wait for this message to finish generating before deleting it.",
+    "messageDeleteTargetInvalid": "This message cannot be deleted.",
     "messageForkHistoryIncomplete": "This conversation is too deep or its message history is incomplete, so it cannot be forked here.",
     "messageForkStateInvalid": "Wait for this message to finish generating before forking the conversation.",
     "messageForkTargetInvalid": "Only assistant messages can be forked into a new conversation.",
+    "messageParentDeleted": "The message being replied to was deleted. Please try again.",
     "noTitleableContent": "This conversation has no content that can be used to generate a title.",
     "notFound": "Conversation not found."
   },
@@ -151,11 +155,13 @@
     "originForbidden": "This origin is not allowed."
   },
   "embedding": {
-    "serviceNotConfigured": "Enable and configure the embedding service first.",
-    "serviceUnavailable": "Embedding service is unavailable."
+    "serviceNotConfigured": "Enable and configure the indexing service first.",
+    "serviceUnavailable": "Indexing service is unavailable.",
+    "submitFailed": "Failed to submit vectorization jobs. Please try again later.",
+    "tooManyFiles": "You can submit up to 100 files for vectorization at a time."
   },
   "file": {
-    "embeddingUnavailable": "Embedding is unavailable for this file.",
+    "embeddingUnavailable": "Indexing is unavailable for this file.",
     "extractNotReady": "File extraction is not ready.",
     "invalidId": "Invalid file ID.",
     "invalidName": "Invalid file name.",
@@ -185,7 +191,7 @@
 		"notReady": "The selected knowledge base has no searchable files yet. Wait for indexing to finish.",
 		"ownerFileReference": "This account still owns files referenced by a built-in knowledge base. Remove them or have another administrator upload replacements first.",
 		"platformFileInUse": "This platform source is still referenced by another resource. Remove the reference before deleting.",
-		"unavailable": "Knowledge base retrieval is temporarily unavailable. Try again later, or ask an administrator to check the embedding service if the issue persists."
+		"unavailable": "Knowledge base retrieval is temporarily unavailable. Try again later, or ask an administrator to check the indexing service if the issue persists."
   },
   "toolRun": {
     "finalAnswerMissing": "The tool run reached its limit before the model produced a final answer. Retry or enable fewer tools for this message."
@@ -217,25 +223,27 @@
     "platformModelNameExists": "Platform model name already exists.",
     "platformModelNameRequired": "Platform model name is required.",
     "protocolRequired": "Protocol is required.",
+    "remoteModelsEmptyConfirmationRequired": "The model provider returned an empty model catalog. Refresh and confirm before syncing it.",
+    "remoteModelsSnapshotChanged": "The model catalog changed after the preview. The latest changes have been reloaded for confirmation.",
     "remoteModelsUnavailable": "Remote models are unavailable.",
-    "routeConflict": "This upstream model already has a binding for the same platform model and protocol. Remove the duplicate binding before saving.",
+    "routeConflict": "This source model already has a binding for the same platform model and protocol. Remove the duplicate binding before saving.",
     "routesUnavailable": "All model routes are unavailable."
   },
   "mcp": {
-    "clientUnavailable": "MCP client is unavailable.",
-    "invalidServerBaseUrl": "Invalid MCP server base URL.",
-    "invalidServerHeaders": "Invalid MCP server headers.",
-    "invalidServerName": "Invalid MCP server name.",
-    "invalidServerStatus": "Invalid MCP server status.",
-    "invalidToolDescription": "Invalid MCP tool description.",
-    "invalidToolName": "Invalid MCP tool name.",
-    "invalidToolSelection": "Invalid MCP tool selection.",
-    "invalidToolStatus": "Invalid MCP tool status.",
+    "clientUnavailable": "Tool client is unavailable.",
+    "invalidServerBaseUrl": "Invalid tool server base URL.",
+    "invalidServerHeaders": "Invalid tool server headers.",
+    "invalidServerName": "Invalid tool server name.",
+    "invalidServerStatus": "Invalid tool server status.",
+    "invalidToolDescription": "Invalid tool description.",
+    "invalidToolName": "Invalid tool name.",
+    "invalidToolSelection": "Invalid tool selection.",
+    "invalidToolStatus": "Invalid tool status.",
     "server": {
-      "invalidId": "Invalid MCP server ID."
+      "invalidId": "Invalid tool server ID."
     },
     "tool": {
-      "invalidId": "Invalid MCP tool ID."
+      "invalidId": "Invalid tool ID."
     }
   },
   "memory": {
@@ -248,7 +256,7 @@
     "imageEditTooManyInputs": "Too many input images for image editing.",
     "imageEditInputInvalid": "Image editing only supports valid image files.",
     "artifactUnavailable": "The generated result is temporarily unavailable. Try again, or contact an administrator if the issue persists.",
-    "imageStreamUnsupported": "Tips: The upstream may not support streaming responses. Ask an administrator to disable \"Image streaming call\" in model capabilities (set image.stream=false), then try again.",
+    "imageStreamUnsupported": "This model may not support streaming. Ask an administrator to turn off image streaming and try again.",
     "routeProtocolMismatch": "The current model route protocol does not match this image task. Check the model binding.",
     "invalidTask": "Invalid image task parameters."
   },
@@ -320,7 +328,7 @@
   },
   "settings": {
     "billingPaymentInvalid": "Invalid billing payment settings.",
-    "embeddingInvalid": "Invalid embedding settings.",
+    "embeddingInvalid": "Invalid indexing settings.",
     "extractInvalid": "Invalid file extraction settings.",
     "invalidKey": "Invalid setting key.",
     "invalidNamespace": "Invalid setting namespace.",
@@ -331,11 +339,11 @@
     "smtpInvalid": "Invalid SMTP settings."
   },
   "upstream": {
-    "rateLimited": "The upstream is rate limiting requests. Try again shortly.",
-    "unavailable": "Upstream service is unavailable."
+    "rateLimited": "The model provider is rate limiting requests. Try again shortly.",
+    "unavailable": "Model service is unavailable."
   },
-  "upstreamEmptyResponse": "The upstream returned an empty response. Try again later or ask an administrator to check the model route.",
-  "upstreamRequestFailed": "The upstream request failed. Try again later or ask an administrator to check the model route.",
+  "upstreamEmptyResponse": "The model provider returned an empty response. Try again later or ask an administrator to check the model route.",
+  "upstreamRequestFailed": "The model request failed. Try again later or ask an administrator to check the model route.",
   "user": {
     "accountDeleteVerificationRequired": "Verify your identity before deleting the account.",
     "emptyPatch": "Change at least one user field.",

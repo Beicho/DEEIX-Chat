@@ -121,7 +121,17 @@
         "medium": "Medium",
         "semibold": "Semibold",
         "bold": "Bold"
-      }
+      },
+      "toastPosition": "Notification position",
+      "toastPositionOption": {
+        "top-left": "Top left",
+        "top-center": "Top center",
+        "top-right": "Top right",
+        "bottom-left": "Bottom left",
+        "bottom-center": "Bottom center",
+        "bottom-right": "Bottom right"
+      },
+      "toastPositionPreview": "Notifications will appear here"
     },
     "avatarDialog": {
       "title": "Edit avatar",
@@ -389,7 +399,7 @@
     "input": {
       "sectionTitle": "Input and sending",
       "shortcutTitle": "Send shortcut",
-      "shortcutDescription": "This platform uses {shortcut} to submit messages.",
+      "shortcutDescription": "This platform uses {shortcut} to submit messages and to save message edits.",
       "heightTitle": "Input area height",
       "heightDescription": "Controls the maximum height allowed when the input box auto-expands.",
       "height": {
@@ -543,6 +553,25 @@
     "selfMode": {
       "title": "Billing mode",
       "value": "Self-use mode"
+    },
+    "activity": {
+      "title": "Activity over the past year",
+      "tokens": "Tokens",
+      "requests": "Requests",
+      "peakDayTokens": "Highest daily tokens",
+      "currentStreak": "Current streak",
+      "longestStreak": "Longest streak",
+      "totalActiveDays": "Active days",
+      "dayCount": "{count, plural, one {# day} other {# days}}",
+      "totalRequests": "Made {count} model requests in the past year",
+      "less": "Less",
+      "more": "More",
+      "empty": "No activity in the past year",
+      "loadFailed": "Failed to load activity",
+      "tooltip": {
+        "requests": "Requests",
+        "tokens": "Tokens"
+      }
     },
     "usageTrend": {
       "dailyTitle": "Daily usage trend",

@@ -297,6 +297,12 @@ export type AdminConversationEventDTO = {
   inputJSON: string;
   outputJSON: string;
   errorJSON: string;
+  inputSizeBytes: number;
+  inputOmitted: boolean;
+  outputSizeBytes: number;
+  outputOmitted: boolean;
+  errorSizeBytes: number;
+  errorOmitted: boolean;
   startedAt: string;
   endedAt?: string | null;
   createdAt: string;

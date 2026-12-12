@@ -46,6 +46,7 @@ type ChatMCPProps = {
   researchMaxLLMCalls: number;
   researchMaxToolCalls: number;
   maxSelectedTools: number;
+  placementPreference: "top" | "bottom";
   disabled: boolean;
   onSelectedToolsChange: (toolIDs: number[]) => void;
   onConfirmedToolsChange: (toolIDs: number[]) => void;
@@ -73,7 +74,7 @@ function MCPToolRowAction({
       aria-label={label}
       title={label}
       className={cn(
-        "flex size-8 shrink-0 items-center justify-center rounded-md text-foreground/45 outline-none transition-[background-color,color] duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground",
+        "flex size-7 shrink-0 items-center justify-center rounded-md text-foreground/35 outline-none transition-[background-color,color] duration-150 hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground",
         className,
       )}
     >
@@ -174,6 +175,7 @@ export function ChatMCP({
   researchMaxLLMCalls,
   researchMaxToolCalls,
   maxSelectedTools,
+  placementPreference,
   disabled,
   onSelectedToolsChange,
   onConfirmedToolsChange,
@@ -300,7 +302,8 @@ export function ChatMCP({
 
   const onResearchLimitChange = React.useCallback((kind: "llm" | "tool", rawValue: string) => {
     const parsed = Number.parseInt(rawValue, 10);
-    const value = Number.isFinite(parsed) ? Math.max(0, parsed) : 0;
+    const limit = kind === "llm" ? 32 : 64;
+    const value = Number.isFinite(parsed) ? Math.min(limit, Math.max(0, parsed)) : 0;
     if (kind === "llm") {
       onResearchMaxLLMCallsChange(value);
       return;
@@ -357,25 +360,23 @@ export function ChatMCP({
     </InputGroupButton>
   );
 
+  const clearButton = selectedToolCount > 0 ? (
+    <button
+      type="button"
+      className="text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+      onClick={() => {
+        onSelectedToolsChange([]);
+        onConfirmedToolsChange([]);
+        onWebSearchEnabledChange(false);
+        onCodeSandboxEnabledChange(false);
+      }}
+    >
+      {tComposer("clear")}
+    </button>
+  ) : null;
+
   const content = (
     <>
-      <div className="flex items-center justify-between gap-3 px-2 pb-1.5 text-[11px] font-medium">
-        <span>{tComposer("mcpTools")}</span>
-        {selectedToolCount > 0 ? (
-          <button
-            type="button"
-            className="text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-            onClick={() => {
-              onSelectedToolsChange([]);
-              onConfirmedToolsChange([]);
-              onWebSearchEnabledChange(false);
-              onCodeSandboxEnabledChange(false);
-            }}
-          >
-            {tComposer("clear")}
-          </button>
-        ) : null}
-      </div>
       <div
         className="px-0.5 py-1"
         onPointerDown={(event) => event.stopPropagation()}
@@ -428,6 +429,9 @@ export function ChatMCP({
                 type="number"
                 min={0}
                 max={32}
+                onBlur={() => {
+                  if (researchMaxLLMCalls === 1) onResearchMaxLLMCallsChange(2);
+                }}
                 inputMode="numeric"
                 value={researchMaxLLMCalls || ""}
                 onChange={(event) => onResearchLimitChange("llm", event.target.value)}
@@ -453,7 +457,7 @@ export function ChatMCP({
           </div>
         </div>
       </div>
-      <div className="max-h-[min(54dvh,18rem)] overflow-y-auto px-0.5 pt-1 md:max-h-72">
+      <div className="px-0.5 pt-1 md:max-h-72 md:overflow-y-auto">
         {filteredToolGroups.map((group) => {
           const groupState = toolSelectionState(group.tools);
           const expanded = hasSearch || expandedServerKeys.has(group.key);
@@ -662,11 +666,12 @@ export function ChatMCP({
         <DrawerTrigger asChild>
           {trigger}
         </DrawerTrigger>
-        <DrawerContent className="flex max-h-[min(58dvh,24rem)] flex-col overflow-hidden rounded-t-xl border-border bg-popover text-popover-foreground">
-          <DrawerHeader className="px-3 pb-1.5 pt-2.5 text-left">
+        <DrawerContent className="flex max-h-[75dvh] flex-col overflow-hidden rounded-t-xl border-border bg-popover text-popover-foreground">
+          <DrawerHeader className="flex-row items-center justify-between px-3 pb-1.5 pt-2.5 text-left">
             <DrawerTitle className="text-sm">{tComposer("mcpTools")}</DrawerTitle>
+            {clearButton}
           </DrawerHeader>
-          <div className="min-h-0 flex-1 overflow-hidden px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)]">
             {content}
           </div>
         </DrawerContent>
@@ -680,11 +685,15 @@ export function ChatMCP({
         {trigger}
       </PopoverTrigger>
       <PopoverContent
-        side="bottom"
+        side={placementPreference}
         align="start"
         sideOffset={8}
+        collisionPadding={8}
         data-mcp-tools-popover-content
-        className="w-[22rem] p-1.5"
+        className="flex max-h-[var(--radix-popover-content-available-height)] w-[min(22rem,calc(100vw-1rem))] flex-col overflow-y-auto p-1.5"
+        onPointerDown={(event) => event.stopPropagation()}
+        onMouseDown={(event) => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
         onPointerDownOutside={(event) => {
           const target = event.target as HTMLElement | null;
           if (target?.closest("[data-mcp-tools-popover-content]")) {
@@ -698,6 +707,10 @@ export function ChatMCP({
           }
         }}
       >
+        <div className="flex items-center justify-between gap-3 px-2 pb-1.5 text-[11px] font-medium">
+          <span>{tComposer("mcpTools")}</span>
+          {clearButton}
+        </div>
         {content}
       </PopoverContent>
     </Popover>

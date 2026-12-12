@@ -54,20 +54,14 @@ func (s *Service) executeToolCall(ctx context.Context, input ExecuteToolInput) (
 }
 
 func (s *Service) resolveMaxToolCallsPerRun(overrides ...int) int {
-	maxCalls := 0
-	if len(overrides) > 0 {
-		maxCalls = overrides[0]
-	}
-	if maxCalls <= 0 {
-		maxCalls = s.cfg.Snapshot().MCPMaxToolCallsPerRun
-	}
+	maxCalls := s.cfg.Snapshot().MCPMaxToolCallsPerRun
 	if maxCalls <= 0 {
 		maxCalls = 8
 	}
-	if maxCalls > 64 {
-		maxCalls = 64
+	if len(overrides) > 0 && overrides[0] > 0 {
+		maxCalls = min(maxCalls, overrides[0])
 	}
-	return maxCalls
+	return min(maxCalls, 64)
 }
 
 func (s *Service) resolveMaxSelectedToolsPerMessage() int {
@@ -90,23 +84,14 @@ func (s *Service) ValidateSelectedToolIDs(toolIDs []uint) error {
 }
 
 func (s *Service) resolveMaxLLMCallsPerRun(overrides ...int) int {
-	maxCalls := 0
-	if len(overrides) > 0 {
-		maxCalls = overrides[0]
-	}
-	if maxCalls <= 0 {
-		maxCalls = s.cfg.Snapshot().MCPMaxLLMCallsPerRun
-	}
+	maxCalls := s.cfg.Snapshot().MCPMaxLLMCallsPerRun
 	if maxCalls <= 0 {
 		maxCalls = 5
 	}
-	if maxCalls < 2 {
-		maxCalls = 2
+	if len(overrides) > 0 && overrides[0] > 0 {
+		maxCalls = min(maxCalls, overrides[0])
 	}
-	if maxCalls > 32 {
-		maxCalls = 32
-	}
-	return maxCalls
+	return max(2, min(maxCalls, 32))
 }
 
 func (s *Service) executeWithToolLimiter(

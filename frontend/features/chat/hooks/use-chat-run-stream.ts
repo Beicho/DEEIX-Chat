@@ -11,7 +11,7 @@ import {
   resolveMediaStatusLabel,
   resolveVideoExtensionOptions,
 } from "@/features/chat/model/message-submit-media";
-import type { PendingAttachment, PendingExchange } from "@/features/chat/types/chat-runtime";
+import type { ChatToolOptions, PendingAttachment, PendingExchange } from "@/features/chat/types/chat-runtime";
 import {
   type ConversationStreamOptions,
   streamMessage as streamConversationMessage,
@@ -71,6 +71,7 @@ export function useChatRunStream({
       effectiveAttachments,
       platformModelName,
       selectedToolIDs,
+      toolOptions,
       selectedSkills,
       selectedKnowledgeBaseIDs,
       htmlVisualPromptEnabled,
@@ -90,6 +91,7 @@ export function useChatRunStream({
       effectiveAttachments: PendingAttachment[];
       platformModelName: string;
       selectedToolIDs: number[];
+      toolOptions: ChatToolOptions;
       selectedSkills: SkillSummaryDTO[];
       selectedKnowledgeBaseIDs: string[];
       htmlVisualPromptEnabled: boolean;
@@ -244,6 +246,7 @@ export function useChatRunStream({
           ...commonStreamPayload,
           contentType: effectiveAttachments.length > 0 ? "mixed" : "text",
           content,
+          ...toolOptions,
           selectedToolIDs: selectedToolIDs.length > 0 ? selectedToolIDs : undefined,
           skillIDs: selectedSkills.length > 0 ? selectedSkills.map((skill) => skill.id) : undefined,
           knowledgeBaseIDs: selectedKnowledgeBaseIDs,

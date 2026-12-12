@@ -249,10 +249,50 @@ func (c *Client) fetchOpenAIResponse(ctx context.Context, route RouteConfig, met
 	return output, nil
 }
 
+// mergeLeadingSystemMessages 将开头连续的纯文本 system 消息合并为一条。
+// 部分 OpenAI 兼容上游只接受首条消息为 system；显式 prompt cache 依赖逐条断点，保持原样。
+func mergeLeadingSystemMessages(messages []Message, explicitPromptCache bool) []Message {
+	if explicitPromptCache {
+		return messages
+	}
+	leading := 0
+	for leading < len(messages) && messages[leading].Role == "system" {
+		item := messages[leading]
+		if len(item.Parts) > 0 || len(item.ToolCalls) > 0 || len(item.ToolResults) > 0 {
+			return messages
+		}
+		leading++
+	}
+	if leading < 2 {
+		return messages
+	}
+
+	contents := make([]string, 0, leading)
+	var cacheControl *CacheControl
+	for _, item := range messages[:leading] {
+		contents = append(contents, strings.TrimSpace(item.Content))
+		if item.CacheControl != nil {
+			cacheControl = item.CacheControl
+		}
+	}
+	merged := Message{
+		Role:         "system",
+		Content:      strings.Join(contents, "\n\n"),
+		CacheControl: cacheControl,
+	}
+	next := make([]Message, 0, len(messages)-leading+1)
+	next = append(next, merged)
+	next = append(next, messages[leading:]...)
+	return next
+}
+
 func buildOpenAIRequestBody(protocol string, model string, endpoint string, input GenerateInput, stream bool) (map[string]interface{}, error) {
 	endpoint = normalizeEndpoint(endpoint)
-	messages := normalizeMessages(input.Messages)
 	adapter := NormalizeAdapter(protocol)
+	messages := mergeLeadingSystemMessages(
+		normalizeMessages(input.Messages),
+		resolveOpenAIPromptCacheConfig(adapter, input).Explicit,
+	)
 	providerTools, toolDefinitions, toolsEnabled, err := toolDeclarationsForInput(input)
 	if err != nil {
 		return nil, err

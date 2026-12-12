@@ -1037,14 +1037,20 @@ export interface ConversationEventResponse {
   createdAt: string;
   endedAt: string | null;
   errorJSON: string;
+  errorOmitted: boolean;
+  errorSizeBytes: number;
   eventID: string;
   eventScope: string;
   eventType: string;
   id: number;
   inputJSON: string;
+  inputOmitted: boolean;
+  inputSizeBytes: number;
   latencyMS: number;
   messageID: number;
   outputJSON: string;
+  outputOmitted: boolean;
+  outputSizeBytes: number;
   parentEventID: string;
   payloadJSON: string;
   payloadOmitted: boolean;
@@ -1125,6 +1131,7 @@ export interface ConversationProjectResponse {
   createdAt: string;
   defaultKnowledgeBaseIDs: string[];
   defaultMCPToolIDs: number[];
+  defaultModel: string;
   defaultSkillIDs: number[];
   description: string;
   icon: string;
@@ -1223,6 +1230,24 @@ export interface ConversationShareResponseDoc {
   errorMsg: string;
 }
 
+export interface ConversationToolCallDetailResponse {
+  errorJSON: string;
+  errorOmitted: boolean;
+  errorSizeBytes: number;
+  outputJSON: string;
+  outputOmitted: boolean;
+  outputSizeBytes: number;
+  runID: string;
+  status: string;
+  toolCallID: string;
+  toolName: string;
+}
+
+export interface ConversationToolCallDetailResponseDoc {
+  data: ConversationToolCallDetailResponse;
+  errorMsg: string;
+}
+
 export interface ConversationUpdateResponseDoc {
   data: ConversationResponse;
   errorMsg: string;
@@ -1301,6 +1326,8 @@ export interface CreateConversationProjectRequest {
   defaultKnowledgeBaseIDs: string[];
   /** @maxItems 128 */
   defaultMCPToolIDs?: number[];
+  /** @maxLength 128 */
+  defaultModel?: string;
   /** @maxItems 128 */
   defaultSkillIDs?: number[];
   /** @maxLength 255 */
@@ -1659,6 +1686,21 @@ export interface ExternalTransferResponse {
   status: string;
 }
 
+export interface FileEmbeddingSkipResponse {
+  fileID: string;
+  reason: string;
+}
+
+export interface FileEmbeddingSubmissionResponse {
+  skipped: FileEmbeddingSkipResponse[];
+  submittedFileIDs: string[];
+}
+
+export interface FileEmbeddingSubmissionResponseDoc {
+  data: FileEmbeddingSubmissionResponse;
+  errorMsg: string;
+}
+
 export interface FileListResponse {
   quota: StorageQuotaResponse;
   results: FileObjectResponse[];
@@ -1672,6 +1714,7 @@ export interface FileListResponseDoc {
 
 export interface FileObjectResponse {
   sha256: string;
+  canVectorize: boolean;
   chunkCount: number;
   createdAt: string;
   detectedMIME: string;
@@ -1693,9 +1736,11 @@ export interface FileObjectResponse {
   sizeBytes: number;
   status: string;
   updatedAt: string;
+  vectorizationReason: string;
 }
 
 export interface FileProcessingStatusResponse {
+  canVectorize: boolean;
   chunkCount: number;
   completedAt: string | null;
   detectedMIME: string;
@@ -1716,6 +1761,7 @@ export interface FileProcessingStatusResponse {
   ragReason: string;
   startedAt: string | null;
   updatedAt: string;
+  vectorizationReason: string;
 }
 
 export interface FileUpdateResponseDoc {
@@ -1932,6 +1978,21 @@ export interface KnowledgeBaseFileDataResponse {
   file: KnowledgeBaseFileResponse;
 }
 
+export interface KnowledgeBaseFileEmbeddingSkipResponse {
+  fileID: string;
+  reason: string;
+}
+
+export interface KnowledgeBaseFileEmbeddingSubmissionResponse {
+  skipped: KnowledgeBaseFileEmbeddingSkipResponse[];
+  submittedFileIDs: string[];
+}
+
+export interface KnowledgeBaseFileEmbeddingSubmissionResponseDoc {
+  data: KnowledgeBaseFileEmbeddingSubmissionResponse;
+  errorMsg: string;
+}
+
 export interface KnowledgeBaseFileMutationDataResponse {
   updated: boolean;
 }
@@ -1955,9 +2016,12 @@ export interface KnowledgeBaseFileProcessingSnapshotResponse {
 }
 
 export interface KnowledgeBaseFileProcessingStatusResponse {
+  canVectorize: boolean;
   chunkCount: number;
   detectedMIME: string;
+  embedError: string;
   embedStatus: string;
+  extractStatus: string;
   fileCategory: string;
   fileID: string;
   processing: boolean;
@@ -1965,13 +2029,17 @@ export interface KnowledgeBaseFileProcessingStatusResponse {
   processingStatus: string;
   ragOptOut: boolean;
   updatedAt: string;
+  vectorizationReason: string;
 }
 
 export interface KnowledgeBaseFileResponse {
+  canVectorize: boolean;
   chunkCount: number;
   createdAt: string;
   detectedMIME: string;
+  embedError: string;
   embedStatus: string;
+  extractStatus: string;
   fileCategory: string;
   fileID: string;
   fileName: string;
@@ -1982,6 +2050,7 @@ export interface KnowledgeBaseFileResponse {
   ragOptOut: boolean;
   sizeBytes: number;
   updatedAt: string;
+  vectorizationReason: string;
 }
 
 export interface KnowledgeBaseFileResponseDoc {
@@ -2155,6 +2224,16 @@ export interface MessageBookmarkResponse {
 
 export interface MessageBookmarkResponseDoc {
   data: MessageBookmarkResponse;
+  errorMsg: string;
+}
+
+export interface MessageDeleteResponse {
+  deleted: boolean;
+  reparentedMessageCount: number;
+}
+
+export interface MessageDeleteResponseDoc {
+  data: MessageDeleteResponse;
   errorMsg: string;
 }
 
@@ -3720,6 +3799,22 @@ export interface StorageQuotaResponse {
   userID: number;
 }
 
+export interface SubmitFileEmbeddingsRequest {
+  /**
+   * @maxItems 100
+   * @minItems 1
+   */
+  fileIDs: string[];
+}
+
+export interface SubmitPlatformFileEmbeddingsRequest {
+  /**
+   * @maxItems 100
+   * @minItems 1
+   */
+  fileIDs: string[];
+}
+
 export interface SubscribeRequest {
   /**
    * @min 1
@@ -3782,9 +3877,14 @@ export interface SyncUpstreamModelsResponse {
   createdUpstreamModels: number;
   existingUpstreamModels: number;
   inactivatedModels: number;
+  protectedUpstreamModels: number;
+  reactivatedModels: number;
   skippedUpstreamModels: number;
+  snapshotID: string;
   syncedModels: UpstreamSyncModelResponse[];
   totalUpstream: number;
+  unchangedUpstreamModels: number;
+  updatedUpstreamModels: number;
 }
 
 export interface SyncUpstreamModelsResponseDoc {
@@ -3824,6 +3924,9 @@ export interface TemporaryChatHistoryMessage {
 export interface TemporaryChatMessageRequest {
   /** @maxLength 64 */
   clientRunID: string;
+  codeSandboxEnabled?: boolean;
+  /** @maxItems 128 */
+  confirmedToolIDs?: number[];
   htmlVisualPrompt?: boolean;
   /** @maxItems 8 */
   knowledgeBaseIDs?: string[];
@@ -3835,12 +3938,23 @@ export interface TemporaryChatMessageRequest {
   /** @maxLength 128 */
   model: string;
   options?: Record<string, any>;
+  /**
+   * @min 0
+   * @max 32
+   */
+  researchMaxLLMCalls?: number;
+  /**
+   * @min 0
+   * @max 64
+   */
+  researchMaxToolCalls?: number;
   /** @maxItems 128 */
   selectedToolIDs?: number[];
   /** @maxLength 64 */
   sessionID: string;
   /** @maxItems 128 */
   skillIDs?: number[];
+  webSearchEnabled?: boolean;
 }
 
 export interface ToolListResponse {
@@ -3930,6 +4044,8 @@ export interface UpdateConversationProjectRequest {
   defaultKnowledgeBaseIDs: string[];
   /** @maxItems 128 */
   defaultMCPToolIDs?: number[];
+  /** @maxLength 128 */
+  defaultModel?: string;
   /** @maxItems 128 */
   defaultSkillIDs?: number[];
   /** @maxLength 255 */
@@ -4332,6 +4448,15 @@ export interface UpstreamModelResponse {
   weight: number;
 }
 
+export interface UpstreamModelSyncPlanResponse {
+  addedModels: string[];
+  inactivatedModels: string[];
+  protectedModels: string[];
+  reactivatedModels: string[];
+  unchangedModels: string[];
+  updatedModels: string[];
+}
+
 export interface UpstreamRemoteModelResponse {
   alreadyBound: boolean;
   alreadySynced: boolean;
@@ -4347,6 +4472,8 @@ export interface UpstreamRemoteModelResponse {
 
 export interface UpstreamRemoteModelsResponse {
   items: UpstreamRemoteModelResponse[];
+  snapshotID: string;
+  syncPlan: UpstreamModelSyncPlanResponse;
   total: number;
 }
 
@@ -4385,8 +4512,11 @@ export interface UpstreamSyncModelResponse {
   bindingCode: string;
   created: boolean;
   kindsJSON: string;
+  protected: boolean;
+  reactivated: boolean;
   status: string;
   suggestedProtocol: string;
+  updated: boolean;
   upstreamModelName: string;
 }
 
@@ -4627,8 +4757,23 @@ export interface UserAuthEventListResponseDoc {
   errorMsg: string;
 }
 
+export interface UserDailyActivityItem {
+  date: string;
+  requestCount: number;
+  tokenUsage: number;
+}
+
+export interface UserDailyActivityListResponseDoc {
+  data: UserDailyActivityItem[];
+  errorMsg: string;
+}
+
 export interface UserDataResponse {
   user: AdminUserResponse;
+}
+
+export interface UserErrorDoc {
+  errorMsg: string;
 }
 
 export interface UserListResponseDoc {
@@ -5748,6 +5893,22 @@ export namespace Admin {
   }
 
   /**
+   * @description 为管理员选中的平台资料提交向量化任务，最多100个；重复提交会幂等跳过
+   * @tags admin-knowledge-bases
+   * @name KnowledgeBasesFilesEmbeddingsCreate
+   * @summary 批量提交平台资料向量化
+   * @request POST:/admin/knowledge-bases/files/embeddings
+   * @secure
+   */
+  export namespace KnowledgeBasesFilesEmbeddingsCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = SubmitPlatformFileEmbeddingsRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = KnowledgeBaseFileEmbeddingSubmissionResponseDoc;
+  }
+
+  /**
    * @description 仅允许删除未被任何知识库、会话或账户资料引用的平台资料
    * @tags admin-knowledge-bases
    * @name KnowledgeBasesFilesDelete
@@ -6742,7 +6903,7 @@ export namespace Admin {
   }
 
   /**
-   * @description 调用上游 models 接口，仅返回可导入预览，不直接落库
+   * @description 调用上游 models 接口，返回可导入模型与目录变更预览，不直接落库
    * @tags llm
    * @name LlmUpstreamsModelsRemoteList
    * @summary 管理员预览上游远程模型
@@ -6761,7 +6922,7 @@ export namespace Admin {
   }
 
   /**
-   * @description 调用上游 models 接口写入上游真实模型清单，不自动绑定平台模型
+   * @description 调用上游 models 接口获取完整目录，原子更新远端管理模型可用状态，不删除平台模型或路由配置
    * @tags llm
    * @name LlmUpstreamsModelsSyncCreate
    * @summary 管理员同步上游模型目录
@@ -6773,7 +6934,12 @@ export namespace Admin {
       /** 上游ID */
       id: number;
     };
-    export type RequestQuery = {};
+    export type RequestQuery = {
+      /** 确认允许空模型目录对账 */
+      allow_empty?: boolean;
+      /** 用户确认的远端目录快照标识 */
+      expected_snapshot?: string;
+    };
     export type RequestBody = never;
     export type RequestHeaders = {};
     export type ResponseBody = SyncUpstreamModelsResponseDoc;
@@ -8988,12 +9154,33 @@ export namespace ConversationRuns {
     export type RequestQuery = {
       /** 已接收的最后事件序号 */
       after?: number;
-      /** 是否返回可替换当前正文的权威文本快照 */
+      /** 是否返回正文与当前思考轮次的权威内容快照 */
       snapshot?: boolean;
     };
     export type RequestBody = never;
     export type RequestHeaders = {};
     export type ResponseBody = string;
+  }
+
+  /**
+   * @description 查询当前用户指定会话运行内的持久化工具调用结果；超限字段仅返回原始大小与省略标记
+   * @tags chat
+   * @name ToolCallsDetail
+   * @summary 查询工具调用结果详情
+   * @request GET:/conversation-runs/{run_id}/tool-calls/{tool_call_id}
+   * @secure
+   */
+  export namespace ToolCallsDetail {
+    export type RequestParams = {
+      /** 运行 ID */
+      runId: string;
+      /** 工具调用 ID */
+      toolCallId: string;
+    };
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = ConversationToolCallDetailResponseDoc;
   }
 }
 
@@ -9351,6 +9538,27 @@ export namespace Conversations {
   }
 
   /**
+   * @description 删除会话中任意位置的一条消息；其子消息将重接到被删消息的父消息上，后续消息保留并向前衔接。会话第一条消息与生成中的消息不允许删除
+   * @tags chat
+   * @name MessagesDelete
+   * @summary 删除指定消息
+   * @request DELETE:/conversations/{id}/messages/{message_id}
+   * @secure
+   */
+  export namespace MessagesDelete {
+    export type RequestParams = {
+      /** 会话 public_id */
+      id: string;
+      /** 消息 public_id */
+      messageId: string;
+    };
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = MessageDeleteResponseDoc;
+  }
+
+  /**
    * @description 仅允许从助手消息 fork；将会话从开头到指定助手消息（含）的祖先链复制为一个新会话，保留历史展示轨迹；不携带原会话的运行记录与计费，附件以引用方式复用
    * @tags chat
    * @name MessagesForkCreate
@@ -9598,6 +9806,22 @@ export namespace Files {
     };
     export type RequestHeaders = {};
     export type ResponseBody = UploadFileResponseDoc;
+  }
+
+  /**
+   * @description 为当前用户已完成文本提取的文件提交向量化任务，最多100个；重复提交会幂等跳过
+   * @tags chat
+   * @name EmbeddingsCreate
+   * @summary 批量提交指定文件向量化
+   * @request POST:/files/embeddings
+   * @secure
+   */
+  export namespace EmbeddingsCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = SubmitFileEmbeddingsRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = FileEmbeddingSubmissionResponseDoc;
   }
 
   /**
@@ -10717,7 +10941,7 @@ export namespace Skills {
 
 export namespace TemporaryChat {
   /**
-   * @description 由浏览器提交完整纯文本上下文；服务端不创建会话、消息、运行或断线续传记录
+   * @description 由浏览器提交完整上下文和可选请求级附件；服务端不创建会话、消息、运行、文件或断线续传记录
    * @tags chat
    * @name MessagesStreamCreate
    * @summary 流式发送临时对话消息
@@ -10764,5 +10988,24 @@ export namespace User {
     export type RequestBody = UserSettingsPatchSettingsRequest;
     export type RequestHeaders = {};
     export type ResponseBody = UserSettingsResponseDoc;
+  }
+
+  /**
+   * @description 查询当前用户按计费归属日聚合的模型请求数与 token 消耗，逐日补零
+   * @tags user
+   * @name StatsActivityList
+   * @summary 查询每日活跃度
+   * @request GET:/user/stats/activity
+   * @secure
+   */
+  export namespace StatsActivityList {
+    export type RequestParams = {};
+    export type RequestQuery = {
+      /** 统计天数(默认365，最大366) */
+      days?: number;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = UserDailyActivityListResponseDoc;
   }
 }

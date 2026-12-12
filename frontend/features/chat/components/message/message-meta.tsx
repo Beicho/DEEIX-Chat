@@ -1116,6 +1116,7 @@ export function AssistantMessageMeta({
   onCycleBranch,
   onRetry,
   onContinue,
+  onFork,
   onDelete,
   onEdit,
   onCopy,
@@ -1145,6 +1146,7 @@ export function AssistantMessageMeta({
   onCycleBranch: (parentPublicID: string | null, direction: "previous" | "next") => void;
   onRetry: (platformModelName?: string) => void;
   onContinue?: () => void;
+  onFork?: () => void;
   onDelete?: () => void;
   onEdit?: () => void;
   onCopy: () => void;
@@ -1279,6 +1281,11 @@ export function AssistantMessageMeta({
                     onClick={onEdit}
                   >
                     <Brush size={14} strokeWidth={1.8} animateOnHover="default" />
+                  </MetaIconButton>
+                ) : null}
+                {onFork && !isLive ? (
+                  <MetaIconButton label={t("forkMessage")} onClick={onFork} disabled={busy}>
+                    <Forward className="size-3.5" strokeWidth={1.8} />
                   </MetaIconButton>
                 ) : null}
                 {canDelete ? (

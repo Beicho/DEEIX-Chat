@@ -1,13 +1,23 @@
 "use client";
 
-import { ChevronDown, CircleAlert } from "lucide-react";
+import { ChevronDown, CircleAlert, Film, GalleryHorizontalEnd } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import * as React from "react";
+import type { SendShortcut } from "@/features/settings/types/settings";
+import { isImeComposingKeyEvent, isSendShortcutEvent } from "@/shared/lib/platform-shortcuts";
 
 import { AssistantMessageMeta } from "@/features/chat/components/message/message-meta";
+import { useLocalizedErrorMessage } from "@/i18n/use-localized-error";
+import { fetchFileContent } from "@/shared/api/file";
+import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
+import { PreviewMedia } from "@/shared/components/file-preview/preview-media";
+import { MediaActionBar, MediaActionButton } from "@/shared/components/media-action-bar";
+import { useBranding } from "@/shared/config/branding-provider";
+import { MessageKnowledgeSources } from "@/features/chat/components/message/message-knowledge-sources";
 import { MessageAttachmentRow } from "@/features/chat/components/message/message-attachment";
-import { MessageProcessTrace, MessageTraceEventBlocks } from "@/features/chat/components/message/message-process-trace";
+import { MessageAgentTrace } from "@/features/chat/components/message/message-agent-trace";
+import { MessageProcessTrace } from "@/features/chat/components/message/message-process-trace";
 import type { AssistantReaction } from "@/features/chat/components/message/message-meta";
 import type {
   ChatAreaMessage,
@@ -53,6 +63,27 @@ function isEditableImageAttachment(attachment: MessageAttachment): boolean {
   );
 }
 
+function isVideoAttachment(attachment: MessageAttachment): boolean {
+  const mimeType = attachment.mimeType.toLowerCase();
+  const detectedMime = attachment.detectedMime?.toLowerCase() || "";
+  return (
+    attachment.kind === "video" ||
+    attachment.fileCategory === "video" ||
+    mimeType.startsWith("video/") ||
+    detectedMime.startsWith("video/")
+  );
+}
+
+function isMP4VideoAttachment(attachment: MessageAttachment): boolean {
+  const mimeType = attachment.mimeType.toLowerCase();
+  const detectedMime = attachment.detectedMime?.toLowerCase() || "";
+  return (
+    mimeType === "video/mp4" ||
+    detectedMime === "video/mp4" ||
+    attachment.fileName.toLowerCase().endsWith(".mp4")
+  );
+}
+
 function resolveFileIDFromImageSrc(src: string): string | null {
   if (typeof window === "undefined") {
     return null;
@@ -64,6 +95,27 @@ function resolveFileIDFromImageSrc(src: string): string | null {
   } catch {
     return null;
   }
+}
+
+function isGeneratedVideoMarkdownContent(content: string, attachments: MessageAttachment[]): boolean {
+  const blocks = content
+    .trim()
+    .split(/\n{2,}/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (blocks.length === 0) {
+    return false;
+  }
+
+  const videoFileIDs = new Set(attachments.filter(isVideoAttachment).map((attachment) => attachment.fileID));
+  if (videoFileIDs.size === 0) {
+    return false;
+  }
+
+  return blocks.every((block) => {
+    const match = block.match(/^\[Generated video(?: \d+)?\]\(\/api\/v1\/files\/([^/)]+)\/content\)$/);
+    return Boolean(match?.[1] && videoFileIDs.has(match[1]));
+  });
 }
 
 function resolveEditableImageAttachment(
@@ -93,6 +145,8 @@ type ChatMessageBotProps = {
   reaction: AssistantReaction;
   onRetryAssistantMessage: (message: ChatAreaMessage, platformModelName?: string) => Promise<void> | void;
   onContinueAssistantMessage?: (message: ChatAreaMessage) => Promise<void> | void;
+  sendShortcut?: SendShortcut;
+  onForkMessage?: () => void;
   onDeleteMessage?: () => Promise<void> | void;
   onEditAssistantMessage: (message: ChatAreaMessage, content: string) => Promise<boolean> | boolean;
   onCycleMessageBranch: (parentPublicID: string | null, direction: "previous" | "next") => void;
@@ -102,6 +156,9 @@ type ChatMessageBotProps = {
   onToggleBookmark?: () => void;
   copySucceeded?: boolean;
   markdownRender?: boolean;
+  autoExpandThinking?: boolean;
+  autoExpandToolCalls?: boolean;
+  allowFullToolResults?: boolean;
   showModelInfo?: boolean;
   showLatency?: boolean;
   showTokenUsage?: boolean;
@@ -111,6 +168,7 @@ type ChatMessageBotProps = {
   readOnly?: boolean;
   attachmentContentLoader?: FileContentLoader;
   onEditImageAttachment?: (attachment: MessageAttachment, sourceModelName?: string) => void;
+  onExtendVideoAttachment?: (attachment: MessageAttachment, sourceModelName?: string) => void;
   artifactActions?: MarkdownArtifactActions;
   speechSupported?: boolean;
   speechActive?: boolean;
@@ -129,6 +187,8 @@ export function ChatMessageBot({
   reaction,
   onRetryAssistantMessage,
   onContinueAssistantMessage,
+  sendShortcut = "enter",
+  onForkMessage,
   onDeleteMessage,
   onEditAssistantMessage,
   onCycleMessageBranch,
@@ -138,6 +198,9 @@ export function ChatMessageBot({
   onToggleBookmark,
   copySucceeded = false,
   markdownRender = true,
+  autoExpandThinking = true,
+  autoExpandToolCalls = true,
+  allowFullToolResults = false,
   showModelInfo = true,
   showLatency = true,
   showTokenUsage = true,
@@ -147,6 +210,7 @@ export function ChatMessageBot({
   readOnly = false,
   attachmentContentLoader,
   onEditImageAttachment,
+  onExtendVideoAttachment,
   artifactActions,
   speechSupported = false,
   speechActive = false,
@@ -160,6 +224,7 @@ export function ChatMessageBot({
 }: ChatMessageBotProps) {
   const tCommon = useTranslations("common.actions");
   const submitT = useTranslations("chat.submit");
+  const composingRef = React.useRef(false);
   const [isEditing, setIsEditing] = React.useState(false);
   const [editingValue, setEditingValue] = React.useState(item.content);
   const onRetry = React.useCallback((platformModelName?: string) => {
@@ -190,15 +255,42 @@ export function ChatMessageBot({
   const toolTrace = item.processTrace?.tools;
   const traceEvents = item.processTrace?.events ?? EMPTY_TRACE_EVENTS;
   const messageStreaming = Boolean(item.isStreaming);
-  const hasStreamdownContent = item.content.trim().length > 0;
-  const leadingImagePreview = React.useMemo(() => resolveLeadingImagePreview(item.content), [item.content]);
+  const inlineVideoAttachment = React.useMemo(
+    () =>
+      !item.isStreaming && item.contentType === "video"
+        ? (item.attachments ?? []).find(isVideoAttachment) ?? null
+        : null,
+    [item.attachments, item.contentType, item.isStreaming],
+  );
+  const visibleAttachments = React.useMemo(
+    () =>
+      inlineVideoAttachment
+        ? (item.attachments ?? []).filter((attachment) => attachment.fileID !== inlineVideoAttachment.fileID)
+        : item.attachments ?? [],
+    [inlineVideoAttachment, item.attachments],
+  );
+  const extendableVideoAttachment =
+    inlineVideoAttachment && isMP4VideoAttachment(inlineVideoAttachment)
+      ? inlineVideoAttachment
+      : null;
+  const onExtendVideo = React.useCallback(() => {
+    if (extendableVideoAttachment) {
+      onExtendVideoAttachment?.(extendableVideoAttachment, item.platformModelName);
+    }
+  }, [extendableVideoAttachment, item.platformModelName, onExtendVideoAttachment]);
+  const hideGeneratedVideoMarkdown = inlineVideoAttachment
+    ? isGeneratedVideoMarkdownContent(item.content, item.attachments ?? [])
+    : false;
+  const renderableContent = hideGeneratedVideoMarkdown ? "" : item.content;
+  const hasStreamdownContent = renderableContent.trim().length > 0;
+  const leadingImagePreview = React.useMemo(() => resolveLeadingImagePreview(renderableContent), [renderableContent]);
   const leadingImageAlt = React.useMemo(
     () => leadingImagePreview?.alt || submitT("imagePreviewAlt"),
     [leadingImagePreview?.alt, submitT],
   );
   const leadingImageReady = Boolean(leadingImagePreview?.complete);
   const leadingImagePending = Boolean(leadingImagePreview && item.isStreaming && !leadingImagePreview.complete);
-  const streamdownContent = leadingImagePreview?.rest ?? item.content;
+  const streamdownContent = leadingImagePreview?.rest ?? renderableContent;
   const hasInlineContent = streamdownContent.trim().length > 0;
   const postProcessEvents = React.useMemo(
     () =>
@@ -214,6 +306,7 @@ export function ChatMessageBot({
   const hasTraceEvents = postProcessEvents.length > 0;
   const hasTraceBlocks = hasTraceEvents || Boolean(upstreamThink) || Boolean(toolTrace);
   const isImageGenerationLoading = item.contentType === "image" && item.isStreaming && !hasStreamdownContent;
+  const isVideoGenerationLoading = item.contentType === "video" && item.isStreaming && !hasStreamdownContent;
   const editableImageAttachments = React.useMemo(
     () => (item.attachments ?? []).filter(isEditableImageAttachment),
     [item.attachments],
@@ -257,6 +350,15 @@ export function ChatMessageBot({
             className="chat-font-content min-h-[160px] resize-none rounded-lg border-border border-[0.5px] bg-background px-3 py-2 text-sm leading-7 shadow-none focus-visible:border-primary focus-visible:ring-0"
             style={{ fontFamily: "var(--font-chat)", fontWeight: "var(--font-chat-weight)" }}
             onChange={(event) => setEditingValue(event.target.value)}
+            onCompositionStart={() => { composingRef.current = true; }}
+            onCompositionEnd={() => { composingRef.current = false; }}
+            onKeyDown={(event) => {
+              if (isImeComposingKeyEvent(event, composingRef.current)) return;
+              if (isSendShortcutEvent(sendShortcut, event)) {
+                event.preventDefault();
+                if (!busy && !unchanged) void onEditSave();
+              }
+            }}
           />
           <div className="mt-3 flex items-center justify-end gap-2">
             <Button
@@ -287,12 +389,16 @@ export function ChatMessageBot({
         active={messageStreaming}
         autoCollapseReady={processAutoCollapseReady}
       />
-      <MessageTraceEventBlocks
+      <MessageAgentTrace
         events={postProcessEvents}
         activeToolBlock={toolTrace}
         activeThinkBlock={upstreamThink}
         messageStreaming={messageStreaming}
         autoCollapseReady={hasStreamdownContent || Boolean(item.inlineAlert)}
+        autoExpandThinking={autoExpandThinking}
+        autoExpandToolCalls={autoExpandToolCalls}
+        runID={item.runID}
+        allowFullToolResults={allowFullToolResults && !messageStreaming}
       />
 
       <div
@@ -301,6 +407,8 @@ export function ChatMessageBot({
       >
         {isImageGenerationLoading && !item.inlineAlert ? (
           <AssistantImageGenerationSkeleton label={item.activityLabel} aspectRatio={item.imageAspectRatio} />
+        ) : isVideoGenerationLoading && !item.inlineAlert ? (
+          <AssistantVideoGenerationSkeleton label={item.activityLabel} />
         ) : item.isStreaming && !hasStreamdownContent && !item.inlineAlert ? (
           <AssistantMessageSkeleton fileProc={item.isFileProc} label={item.activityLabel} />
         ) : leadingImagePending ? (
@@ -331,14 +439,26 @@ export function ChatMessageBot({
         ) : null}
       </div>
 
+      {inlineVideoAttachment ? (
+        <MessageInlineVideoPreview
+          attachment={inlineVideoAttachment}
+          loadContent={attachmentContentLoader}
+          onExtend={
+            !readOnly && onExtendVideoAttachment && extendableVideoAttachment
+              ? onExtendVideo
+              : undefined
+          }
+        />
+      ) : null}
+
       {item.inlineAlert ? (
         <ChatInlineAlertCard alert={item.inlineAlert} className={hasStreamdownContent ? "my-4" : "mb-4"} />
       ) : null}
 
-      {item.attachments && item.attachments.length > 0 ? (
+      {visibleAttachments.length > 0 ? (
         <div className="mt-2 flex w-full justify-start">
           <MessageAttachmentRow
-            attachments={item.attachments}
+            attachments={visibleAttachments}
             loadContent={attachmentContentLoader}
             allowDownload={!readOnly}
             align="start"
@@ -348,6 +468,12 @@ export function ChatMessageBot({
 
       {screenshotMeta}
 
+      <MessageKnowledgeSources
+        trace={item.processTrace}
+        sources={item.knowledgeSources}
+        streaming={Boolean(item.isStreaming)}
+      />
+
       <AssistantMessageMeta
         item={item}
         busy={busy}
@@ -355,6 +481,7 @@ export function ChatMessageBot({
         onCycleBranch={onCycleMessageBranch}
         onRetry={onRetry}
         onContinue={onContinueAssistantMessage ? onContinue : undefined}
+        onFork={onForkMessage}
         onDelete={onDeleteMessage}
         onEdit={() => setIsEditing(true)}
         onCopy={onCopy}
@@ -590,6 +717,196 @@ export function AssistantImageGenerationSkeleton({
           </span>
         </div>
       </div>
+    </div>
+  );
+}
+
+export function AssistantVideoGenerationSkeleton({ label }: { label?: string }) {
+  const t = useTranslations("chat.messages");
+  const branding = useBranding();
+  return (
+    <div className="my-4 w-full max-w-[32rem] space-y-2.5">
+      <div className="flex items-center gap-2 pt-1 text-[13px] text-muted-foreground">
+        <span className="inline-block size-3.5 animate-spin rounded-full border-2 border-muted border-t-foreground/50" />
+        {label?.trim() || t("processing")}
+      </div>
+      <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-[linear-gradient(135deg,#FDE68A_0%,#FDA4AF_52%,#FB7185_100%)] text-primary">
+        <GrainientBackground
+          className="absolute inset-0 text-primary/75"
+          color1="#FDE68A"
+          color2="#FDA4AF"
+          color3="#FB7185"
+          contrast={1.48}
+          saturation={1.0}
+          timeSpeed={2.6}
+          warpAmplitude={72}
+          warpSpeed={2.1}
+        />
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <div className="flex flex-col items-center gap-5 text-white/30 mix-blend-overlay drop-shadow-sm">
+            <Film className="size-14" strokeWidth={1.4} />
+            <span className="select-none text-[clamp(1.75rem,7vw,4rem)] font-semibold tracking-[0.18em]">
+              {branding.shortName}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type InlineVideoPreviewState =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "ready"; source: string; contentType: string };
+
+function InlineVideoLoadingPlaceholder() {
+  return (
+    <div className="my-4 flex aspect-video w-full max-w-[40rem] items-center justify-center overflow-hidden rounded-xl bg-muted/20">
+      <span className="size-4 animate-spin rounded-full border-2 border-muted-foreground/20 border-t-muted-foreground/55" />
+    </div>
+  );
+}
+
+function MessageInlineVideoPreview({
+  attachment,
+  loadContent,
+  onExtend,
+}: {
+  attachment: MessageAttachment;
+  loadContent?: FileContentLoader;
+  onExtend?: () => void;
+}) {
+  const tPreview = useTranslations("files.previewDialog");
+  const tMessages = useTranslations("chat.messages");
+  const resolveErrorMessage = useLocalizedErrorMessage();
+  const objectURLRef = React.useRef<string | null>(null);
+  const fileID = attachment.fileID;
+  const fileName = attachment.fileName;
+  const mimeType = attachment.mimeType;
+  const detectedMime = attachment.detectedMime;
+  const previewURL = attachment.previewURL;
+  const sizeBytes = attachment.sizeBytes;
+  const [state, setState] = React.useState<InlineVideoPreviewState>(() =>
+    previewURL
+      ? {
+          status: "ready",
+          source: previewURL,
+          contentType: detectedMime || mimeType,
+        }
+      : { status: "loading" },
+  );
+  const revokeObjectURL = React.useCallback(() => {
+    if (!objectURLRef.current) {
+      return;
+    }
+    URL.revokeObjectURL(objectURLRef.current);
+    objectURLRef.current = null;
+  }, []);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const controller = new AbortController();
+    revokeObjectURL();
+
+    if (previewURL) {
+      setState({
+        status: "ready",
+        source: previewURL,
+        contentType: detectedMime || mimeType,
+      });
+      return undefined;
+    }
+
+    setState({ status: "loading" });
+    void (async () => {
+      try {
+        const file = {
+          fileID,
+          fileName,
+          mimeType,
+          sizeBytes,
+        };
+        const result = loadContent
+          ? await loadContent(file, controller.signal)
+          : await (async () => {
+              const token = await resolveAccessToken();
+              if (!token) {
+                throw new Error(tPreview("sessionExpired"));
+              }
+              return fetchFileContent(token, fileID, controller.signal);
+            })();
+        const objectURL = URL.createObjectURL(result.blob);
+        objectURLRef.current = objectURL;
+
+        if (cancelled || controller.signal.aborted) {
+          URL.revokeObjectURL(objectURL);
+          if (objectURLRef.current === objectURL) {
+            objectURLRef.current = null;
+          }
+          return;
+        }
+
+        setState({
+          status: "ready",
+          source: objectURL,
+          contentType: result.contentType || detectedMime || mimeType,
+        });
+      } catch (error) {
+        if (cancelled || controller.signal.aborted) {
+          return;
+        }
+        setState({ status: "error", message: resolveErrorMessage(error, tPreview("loadFailed")) });
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      revokeObjectURL();
+    };
+  }, [
+    detectedMime,
+    fileID,
+    fileName,
+    loadContent,
+    mimeType,
+    previewURL,
+    resolveErrorMessage,
+    revokeObjectURL,
+    sizeBytes,
+    tPreview,
+  ]);
+
+  if (state.status === "loading") {
+    return <InlineVideoLoadingPlaceholder />;
+  }
+
+  if (state.status === "error") {
+    return (
+      <Alert className="my-4 max-w-[36rem]" variant="destructive">
+        <CircleAlert className="size-4" />
+        <AlertDescription>{state.message}</AlertDescription>
+      </Alert>
+    );
+  }
+
+  return (
+    <div className="group relative my-4 w-full max-w-[40rem]">
+      <PreviewMedia
+        kind="video"
+        source={state.source}
+        alt={attachment.fileName}
+        contentType={state.contentType}
+        inline
+      />
+      {onExtend ? (
+        <MediaActionBar className="absolute right-2 top-2">
+          <MediaActionButton label={tMessages("extendVideo")} onClick={onExtend}>
+            <GalleryHorizontalEnd className="size-3.5" />
+          </MediaActionButton>
+        </MediaActionBar>
+      ) : null}
     </div>
   );
 }

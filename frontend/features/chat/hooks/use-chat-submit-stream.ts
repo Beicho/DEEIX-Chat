@@ -4,7 +4,7 @@ import * as React from "react";
 
 import { useChatMessageSubmit } from "@/features/chat/hooks/use-chat-message-submit";
 import { useChatStreamBuffer } from "@/features/chat/hooks/use-chat-stream-buffer";
-import type {
+import type { ChatToolOptions,
   ChatModelOption,
   PendingAttachment,
   PendingExchangeMap,
@@ -24,6 +24,7 @@ export function useChatSubmitStream({
   selectedPlatformModelName,
   modelOptions,
   selectedToolIDs,
+  toolOptions,
   selectedSkills,
   selectedKnowledgeBaseIDs,
   htmlVisualPromptEnabled,
@@ -69,6 +70,7 @@ export function useChatSubmitStream({
   selectedPlatformModelName: string;
   modelOptions: ChatModelOption[];
   selectedToolIDs: number[];
+  toolOptions: ChatToolOptions;
   selectedSkills: SkillSummaryDTO[];
   selectedKnowledgeBaseIDs: string[];
   htmlVisualPromptEnabled: boolean;
@@ -119,6 +121,7 @@ export function useChatSubmitStream({
     selectedPlatformModelName,
     modelOptions,
     selectedToolIDs,
+    toolOptions,
     selectedSkills,
     selectedKnowledgeBaseIDs,
     htmlVisualPromptEnabled,

@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useCallback, useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { Calendar, Gift, TrendingUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -10,16 +10,13 @@ import type { CheckInStatus, CheckInClaim } from "../types/checkin";
 
 export function CheckInPage() {
   const t = useTranslations("checkin");
+  const locale = useLocale();
   const [status, setStatus] = useState<CheckInStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [claiming, setClaiming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadStatus();
-  }, []);
-
-  async function loadStatus() {
+  const loadStatus = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -30,7 +27,11 @@ export function CheckInPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    void loadStatus();
+  }, [loadStatus]);
 
   async function handleClaim() {
     if (!status || status.todayClaimed || claiming) return;
@@ -38,10 +39,12 @@ export function CheckInPage() {
       setClaiming(true);
       setError(null);
       const result: CheckInClaim = await claimDailyCheckIn();
-      // Update status with new data
       setStatus({
         ...status,
         todayClaimed: true,
+        lastCheckInDate: result.checkInDate,
+        rewardUSD: result.rewardUSD,
+        rewardNanousd: result.rewardNanousd,
         consecutiveDays: result.consecutiveDays,
         account: result.account,
         latestTransaction: result.transaction,
@@ -52,6 +55,11 @@ export function CheckInPage() {
       setClaiming(false);
     }
   }
+
+  const reward = (status?.rewardUSD ?? 0).toLocaleString(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 9,
+  });
 
   if (loading) {
     return (
@@ -105,7 +113,7 @@ export function CheckInPage() {
             </div>
             <div>
               <p className="text-sm text-muted-foreground">{t("todayReward")}</p>
-              <p className="text-2xl font-semibold">${status?.rewardUSD.toFixed(2) || "0.00"}</p>
+              <p className="text-2xl font-semibold">${reward}</p>
             </div>
           </div>
         </Card>
@@ -137,7 +145,7 @@ export function CheckInPage() {
               <p className="mb-6 text-muted-foreground">{t("comeBackTomorrow")}</p>
               {status.nextCheckInDate && (
                 <p className="text-sm text-muted-foreground">
-                  {t("nextCheckIn")}: {new Date(status.nextCheckInDate).toLocaleDateString()}
+                  {t("nextCheckIn")}: {new Date(status.nextCheckInDate).toLocaleString(locale)}
                 </p>
               )}
             </>
@@ -148,7 +156,7 @@ export function CheckInPage() {
               </div>
               <h2 className="mb-2 text-2xl font-semibold">{t("readyToClaim")}</h2>
               <p className="mb-6 text-muted-foreground">
-                {t("claimReward", { amount: (status?.rewardUSD ?? 0).toFixed(2) })}
+                {t("claimReward", { amount: reward })}
               </p>
               <Button onClick={handleClaim} disabled={claiming} className="min-h-11 w-full sm:w-auto sm:min-w-[200px]">
                 {claiming ? t("claiming") : t("claimNow")}
@@ -173,7 +181,7 @@ export function CheckInPage() {
       <Card className="mt-6 p-5 sm:p-6">
         <h3 className="mb-3 font-semibold">{t("howItWorks")}</h3>
         <ul className="space-y-2 text-sm text-muted-foreground">
-          <li>• {t("rule1")}</li>
+          <li>• {t("rule1", { amount: reward })}</li>
           <li>• {t("rule2")}</li>
           <li>• {t("rule3")}</li>
         </ul>

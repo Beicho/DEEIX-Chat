@@ -15,7 +15,7 @@
   "claiming": "Claiming…",
   "currentBalance": "Current Balance",
   "howItWorks": "How it works",
-  "rule1": "Check in every day to earn $0.01 USD",
+  "rule1": "Check in every day to earn ${amount} USD",
   "rule2": "Build up consecutive days to maintain your streak",
   "rule3": "Rewards are automatically added to your account balance",
   "loading": "Loading…",

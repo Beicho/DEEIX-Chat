@@ -68,6 +68,18 @@ func (s *Service) CreateConversation(ctx context.Context, userID uint, title str
 		}
 		project = resolvedProject
 		projectID = &project.ID
+		if normalizedModel == "" {
+			projectDefaultModel := strings.TrimSpace(project.DefaultModel)
+			if projectDefaultModel != "" {
+				available, availabilityErr := s.isAvailableConversationProjectDefaultModel(ctx, userID, projectDefaultModel)
+				if availabilityErr != nil {
+					return nil, availabilityErr
+				}
+				if available {
+					normalizedModel = projectDefaultModel
+				}
+			}
+		}
 	}
 
 	item := &model.Conversation{
@@ -775,6 +787,28 @@ func (s *Service) GetConversationEventLog(ctx context.Context, eventID uint) (*m
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			return nil, ErrConversationEventNotFound
+		}
+		return nil, err
+	}
+	return item, nil
+}
+
+// GetConversationToolCallDetail 查询当前用户指定运行内的工具调用结果详情。
+func (s *Service) GetConversationToolCallDetail(
+	ctx context.Context,
+	userID uint,
+	runID string,
+	toolCallID string,
+) (*model.ToolCallDetail, error) {
+	runID = strings.TrimSpace(runID)
+	toolCallID = strings.TrimSpace(toolCallID)
+	if userID == 0 || runID == "" || toolCallID == "" {
+		return nil, ErrToolCallNotFound
+	}
+	item, err := s.repo.GetConversationToolCallDetail(ctx, userID, runID, toolCallID)
+	if err != nil {
+		if errors.Is(err, repository.ErrNotFound) {
+			return nil, ErrToolCallNotFound
 		}
 		return nil, err
 	}

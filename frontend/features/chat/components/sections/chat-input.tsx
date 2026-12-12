@@ -55,18 +55,23 @@ import {
   InputGroupTextarea,
 } from "@/components/ui/input-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { resolveFileProcessingBadge } from "@/shared/lib/file-processing";
+import { ChatKnowledgeBases } from "@/features/chat/components/sections/chat-knowledge-bases";
+import { formatClipboardMarkdownPaste, resolveClipboardMarkdownPaste } from "@/features/chat/utils/markdown-paste";
 import { cn } from "@/lib/utils";
 import type { ConversationOptions } from "@/shared/api/conversation.types";
 import type { FileObjectDTO } from "@/shared/api/file.types";
 import type { MCPToolDTO } from "@/shared/api/mcp.types";
 import type { SkillSummaryDTO } from "@/shared/api/skills.types";
+import { useScrollFadeFallbackRef } from "@/shared/hooks/use-scroll-fade-fallback-ref";
+import { isFileProcessing, resolveFileProcessingBadge } from "@/shared/lib/file-processing";
 import type { ModelOptionPolicy } from "@/shared/lib/model-option-policy";
 import type { SendShortcut } from "@/features/settings/types/settings";
-import { isSendShortcutEvent } from "@/shared/lib/platform-shortcuts";
+import { isImeComposingKeyEvent, isSendShortcutEvent } from "@/shared/lib/platform-shortcuts";
 import type { BillingDisplayCurrency } from "@/shared/lib/billing-display";
 import {
   createPastedTextFile,
+  type PastedDraft,
+  preparePastedDraft,
   shouldConvertPasteToTextFile,
 } from "@/features/chat/model/paste-to-file";
 
@@ -74,6 +79,8 @@ const FilePreviewDialog = dynamic(
   () => import("@/shared/components/file-preview/file-preview-dialog").then((module) => module.FilePreviewDialog),
   { ssr: false },
 );
+
+const TEMPORARY_MENTION_KINDS: readonly ChatMentionMenuKind[] = ["model", "tool", "skill", "prompt"];
 
 type QueuedComposerMessage = {
   id: string;
@@ -104,6 +111,10 @@ type ChatInputProps = {
   codeSandboxEnabled: boolean;
   researchMaxLLMCalls: number;
   researchMaxToolCalls: number;
+  ragAvailable: boolean | null;
+  ragAvailabilityReason: string;
+  selectedKnowledgeBaseIDs: string[];
+  onSelectedKnowledgeBasesChange: (ids: string[]) => void;
   selectedSkills: SkillSummaryDTO[];
   defaultToolIDs: number[];
   queuedMessages: QueuedComposerMessage[];
@@ -117,6 +128,8 @@ type ChatInputProps = {
   modelLoading: boolean;
   modelDisabled?: boolean;
   dropActive?: boolean;
+  temporaryMode?: boolean;
+  autoFocusKey: string;
   onDraftChange: (value: string) => void;
   onModelChange: (platformModelName: string) => void;
   onModelCatalogRefresh?: () => void | Promise<void>;
@@ -133,7 +146,7 @@ type ChatInputProps = {
   onOptionsReset: (defaults?: ConversationOptions) => void;
   onOptionsDefaultRestore: () => Promise<ConversationOptions | null>;
   onAttachExistingFile: (file: FileObjectDTO) => void | Promise<void>;
-  onUploadFiles: (files: File[]) => void | Promise<void>;
+  onUploadFiles: (files: File[], paste?: PastedDraft) => void | Promise<void>;
   onCaptureScreenshot: () => void | Promise<void>;
   onRemoveAttachment: (fileID: string) => void;
   onSendMessage: () => void | Promise<void>;
@@ -240,6 +253,10 @@ function ChatInputComponent({
   codeSandboxEnabled,
   researchMaxLLMCalls,
   researchMaxToolCalls,
+  ragAvailable,
+  ragAvailabilityReason,
+  selectedKnowledgeBaseIDs,
+  onSelectedKnowledgeBasesChange,
   selectedSkills,
   defaultToolIDs,
   queuedMessages,
@@ -253,6 +270,8 @@ function ChatInputComponent({
   modelLoading,
   modelDisabled = false,
   dropActive = false,
+  temporaryMode = false,
+  autoFocusKey,
   onDraftChange,
   onModelChange,
   onModelCatalogRefresh,
@@ -300,6 +319,8 @@ function ChatInputComponent({
   const inputGroupRef = React.useRef<HTMLDivElement | null>(null);
   const inputGroupMeasureRef = React.useRef<HTMLDivElement | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const lastAutoFocusKeyRef = React.useRef("");
+  const attachmentScrollFadeRef = useScrollFadeFallbackRef<HTMLDivElement>();
   const composingRef = React.useRef(false);
   const [inputGroupHeight, setInputGroupHeight] = React.useState<number | null>(null);
   const hasDraftText = draft.trim().length > 0;
@@ -321,6 +342,21 @@ function ChatInputComponent({
       setPreviewAttachment(null);
     }
   }, []);
+
+  React.useEffect(() => {
+    if (loading || lastAutoFocusKeyRef.current === autoFocusKey) {
+      return;
+    }
+    const textarea = textareaRef.current;
+    if (!textarea) {
+      return;
+    }
+    lastAutoFocusKeyRef.current = autoFocusKey;
+    if (window.matchMedia("(pointer: coarse)").matches) {
+      return;
+    }
+    textarea.focus({ preventScroll: true });
+  }, [autoFocusKey, loading]);
 
   React.useLayoutEffect(() => {
     const node = inputGroupMeasureRef.current;
@@ -376,28 +412,32 @@ function ChatInputComponent({
   const showHTMLVisualPromptButton = !isMediaMode;
   const hasComposerAttachments = attachments.length > 0 || uploadingAttachments.length > 0;
   const showSelectedSkills = selectedSkills.length > 0 && !isMediaMode;
-  const inlineSelectedSkills = showSelectedSkills && (hasComposerAttachments || queuedMessages.length > 0);
-  const overlaySelectedSkills = showSelectedSkills && !hasComposerAttachments && queuedMessages.length === 0;
   const {
-    activeIndex: mentionActiveIndex,
+    activeRowKey: mentionActiveRowKey,
+    activeTab: mentionActiveTab,
     handleBlur: handleMentionBlur,
     handleChange: handleMentionChange,
     handleFocus: handleMentionFocus,
     handleKeyDown: handleMentionKeyDown,
+    handleListScroll: handleMentionListScroll,
     handleSelectionChange: handleMentionSelectionChange,
     menuID: mentionMenuID,
     menuLayout: mentionMenuLayout,
     menuRef: mentionMenuRef,
     menuReady: mentionMenuReady,
     open: showMentionMenu,
-    sections: mentionSections,
+    rows: mentionRows,
     select: selectMentionItem,
+    selectTab: selectMentionTab,
+    showTabBar: showMentionTabBar,
+    tabs: mentionTabs,
   } = useChatMentionMenu({
     attachments,
     availableTools,
     defaultFileLabel: tComposer("mention.fileFallback"),
     disabled: loading || uploading || modelLoading || modelDisabled,
     draft,
+    enabledKinds: temporaryMode ? TEMPORARY_MENTION_KINDS : undefined,
     maxSelectedTools,
     maxSelectedSkills,
     modelOptions,
@@ -426,15 +466,6 @@ function ChatInputComponent({
       });
     },
   });
-  const mentionSectionOffsets = React.useMemo(() => {
-    const offsets = new Map<ChatMentionMenuKind, number>();
-    let offset = 0;
-    for (const section of mentionSections) {
-      offsets.set(section.kind, offset);
-      offset += section.items.length;
-    }
-    return offsets;
-  }, [mentionSections]);
   const onSelectUploadTool = React.useCallback(() => {
     fileInputRef.current?.click();
   }, []);
@@ -605,7 +636,7 @@ function ChatInputComponent({
         style={inputGroupHeight === null ? undefined : { height: inputGroupHeight }}
       >
         <div ref={inputGroupMeasureRef} className="flex w-full flex-col">
-          {inlineSelectedSkills ? (
+          {showSelectedSkills ? (
             <div className="flex w-full max-h-14 flex-wrap items-center justify-start gap-x-3 gap-y-1 overflow-y-auto px-5 pt-3">
               {selectedSkills.map((skill) => (
                 <button
@@ -644,34 +675,40 @@ function ChatInputComponent({
                   </button>
                 </div>
               ) : null}
-              <AttachmentGroup className="max-h-[196px] w-full flex-col gap-2 overflow-y-auto scroll-fade-12 px-1.5 pb-1 pt-1 [-ms-overflow-style:none] [scrollbar-width:none] max-sm:scroll-fade-none sm:max-h-none sm:flex-row sm:scroll-fade-x sm:overflow-x-auto sm:overflow-y-visible sm:pr-1.5 [&::-webkit-scrollbar]:hidden">
+              <AttachmentGroup
+                ref={attachmentScrollFadeRef}
+                className="max-h-[196px] w-full flex-col gap-2 overflow-y-auto scroll-fade-12 px-1.5 pb-1 pt-1 [-ms-overflow-style:none] [scrollbar-width:none] max-sm:scroll-fade-none sm:max-h-none sm:flex-row sm:scroll-fade-x sm:overflow-x-auto sm:overflow-y-visible sm:pr-1.5 [&::-webkit-scrollbar]:hidden"
+              >
                 {attachments.map((item) => {
                   const badge = resolveFileProcessingBadge(item, (key, values) => tFileStatus(key, values));
                   const FileIcon = resolveFileIcon(item);
                   const failed = badge.tone === "danger" || badge.tone === "warning";
-                  const processing = !failed && badge.tone !== "success";
+                  const backgroundProcessing = !failed && isFileProcessing(item);
                   const meta = formatAttachmentMeta(item.fileName, item.sizeBytes);
                   return (
                     <Attachment
                       key={item.fileID}
-                      state={failed ? "error" : processing ? "processing" : "done"}
+                      state={failed ? "error" : "done"}
+                      aria-busy={backgroundProcessing}
                       size="sm"
                       className="h-12 w-full border-0 bg-muted/35 px-2 text-left hover:bg-muted/50 dark:bg-white/[0.06] dark:hover:bg-white/[0.09] sm:w-[228px] sm:px-2.5"
                     >
                       <AttachmentMedia className="size-6 bg-transparent text-muted-foreground">
-                        {processing ? (
-                          <LoaderCircle className="size-5 animate-spin" strokeWidth={1.8} />
-                        ) : (
-                          <FileIcon className="size-5" strokeWidth={1.6} />
-                        )}
+                        <FileIcon className="size-5" strokeWidth={1.6} />
                       </AttachmentMedia>
                       <AttachmentContent className="flex min-w-0 flex-1 flex-col justify-center px-0 py-0">
                         <AttachmentTitle className="text-[12px] leading-4 text-foreground/90" title={item.fileName}>
                           {item.fileName}
                         </AttachmentTitle>
                         <AttachmentDescription className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-none">
-                          <span className="min-w-0 shrink truncate" title={failed ? badge.detail : undefined}>
-                            {failed ? `${badge.label} · ${meta}` : meta}
+                          {backgroundProcessing ? (
+                            <LoaderCircle className="size-3 shrink-0 animate-spin" strokeWidth={1.8} />
+                          ) : null}
+                          <span
+                            className="min-w-0 shrink truncate"
+                            title={failed || backgroundProcessing ? badge.detail : undefined}
+                          >
+                            {failed || backgroundProcessing ? `${badge.label} · ${meta}` : meta}
                           </span>
                           {item.ragOptOut && item.fileCategory !== "image" ? (
                             <span
@@ -716,7 +753,7 @@ function ChatInputComponent({
                         {item.fileName}
                       </AttachmentTitle>
                       <AttachmentDescription className="mt-1 text-[11px] leading-none">
-                        Uploading · {formatBytes(item.sizeBytes)}
+                        {tComposer("uploading")} · {formatBytes(item.sizeBytes)}
                       </AttachmentDescription>
                     </AttachmentContent>
                   </Attachment>
@@ -727,51 +764,40 @@ function ChatInputComponent({
                   file={previewAttachment}
                   open={previewAttachment !== null}
                   onOpenChange={closePreviewDialog}
+                  loadContent={previewAttachment.localFile
+                    ? async () => ({
+                        blob: previewAttachment.localFile as File,
+                        contentType: previewAttachment.localFile?.type || "application/octet-stream",
+                        disposition: null,
+                        contentLength: previewAttachment.localFile?.size ?? null,
+                      })
+                    : undefined}
                 />
               ) : null}
             </div>
           ) : null}
 
           <ChatMentionMenuPortal
-            activeIndex={mentionActiveIndex}
+            activeRowKey={mentionActiveRowKey}
+            activeTab={mentionActiveTab}
             menuID={mentionMenuID}
             menuLayout={mentionMenuLayout}
             menuRef={mentionMenuRef}
             menuReady={mentionMenuReady}
             open={showMentionMenu}
-            sectionOffsets={mentionSectionOffsets}
-            sections={mentionSections}
+            rows={mentionRows}
+            showTabBar={showMentionTabBar}
+            tabs={mentionTabs}
             t={tComposer}
+            onListScroll={handleMentionListScroll}
             onSelect={selectMentionItem}
+            onSelectTab={selectMentionTab}
           />
-
-          {overlaySelectedSkills ? (
-            <div className="absolute left-5 right-5 top-4 z-10 flex max-h-14 flex-wrap items-center gap-x-3 gap-y-1 overflow-y-auto">
-              {selectedSkills.map((skill) => (
-                <button
-                  key={skill.id}
-                  type="button"
-                  className="group inline-flex h-6 max-w-48 items-center gap-1.5 text-sm font-medium text-primary transition-colors hover:text-primary/85 disabled:opacity-60"
-                  disabled={loading || uploading}
-                  onClick={() => onSelectedSkillsChange(selectedSkills.filter((item) => item.id !== skill.id))}
-                  aria-label={skill.title}
-                >
-                  <Box className="size-4 shrink-0" strokeWidth={1.7} />
-                  <span className="min-w-0 truncate">{skill.trigger || skill.title}</span>
-                  <XIcon
-                    size={12}
-                    strokeWidth={1.7}
-                    className="shrink-0 opacity-45 transition-opacity group-hover:opacity-80"
-                  />
-                </button>
-              ))}
-            </div>
-          ) : null}
 
           <InputGroupTextarea
             ref={textareaRef}
             value={draft}
-            disabled={loading || uploading}
+            disabled={loading}
             readOnly={speechInput.active}
             placeholder={dropActive ? tChat("attachments.dropTitle") : speechInput.placeholder}
             rows={1}
@@ -780,7 +806,7 @@ function ChatInputComponent({
             style={{ fontFamily: "var(--font-chat)", fontWeight: "var(--font-chat-weight)" }}
             className={cn(
               "rounded-3xl min-h-12 overflow-y-auto px-5 text-[15px] leading-6 placeholder:text-muted-foreground placeholder:font-[inherit] placeholder:leading-[inherit]",
-              overlaySelectedSkills ? "pt-12" : hasComposerAttachments ? "pt-2" : "pt-4",
+              showSelectedSkills || hasComposerAttachments ? "pt-2" : "pt-4",
               inputHeightClassName,
               speechInput.active ? "placeholder:font-normal placeholder:text-muted-foreground" : "",
             )}
@@ -791,20 +817,34 @@ function ChatInputComponent({
             onKeyUp={handleMentionSelectionChange}
             onSelect={handleMentionSelectionChange}
             onPaste={(event) => {
+              const textarea = event.currentTarget;
               const text = event.clipboardData.getData("text/plain");
-              if (text && shouldConvertPasteToTextFile(text)) {
-                event.preventDefault();
-                void onUploadFiles([createPastedTextFile(text)]);
-                return;
-              }
               const files = clipboardFilesFromPaste(event);
-              if (files.length === 0) {
+              if (!uploading && !files.length && shouldConvertPasteToTextFile(text)) {
+                const paste = preparePastedDraft(textarea.value, textarea.selectionStart, textarea.selectionEnd, text);
+                event.preventDefault();
+                onDraftChange(paste.withText);
+                void onUploadFiles([createPastedTextFile(text)], paste);
                 return;
               }
-              if (!text) {
-                event.preventDefault();
+              if (files.length > 0) {
+                if (!text) event.preventDefault();
+                void onUploadFiles(files);
+                return;
               }
-              void onUploadFiles(files);
+              const markdown = resolveClipboardMarkdownPaste(event.clipboardData);
+              if (markdown) {
+                event.preventDefault();
+                const formatted = formatClipboardMarkdownPaste(
+                  textarea.value, textarea.selectionStart, textarea.selectionEnd, markdown,
+                );
+                handleMentionChange(formatted.value);
+                window.requestAnimationFrame(() => {
+                  if (textarea.value === formatted.value) {
+                    textarea.setSelectionRange(formatted.caretIndex, formatted.caretIndex);
+                  }
+                });
+              }
             }}
             onCompositionStart={() => {
               composingRef.current = true;
@@ -813,7 +853,7 @@ function ChatInputComponent({
               composingRef.current = false;
             }}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || composingRef.current || event.key === "Process" || event.keyCode === 229) {
+              if (isImeComposingKeyEvent(event, composingRef.current)) {
                 return;
               }
               const shouldSend = isSendShortcutEvent(sendShortcut, event);
@@ -917,6 +957,7 @@ function ChatInputComponent({
                   researchMaxLLMCalls={researchMaxLLMCalls}
                   researchMaxToolCalls={researchMaxToolCalls}
                   maxSelectedTools={maxSelectedTools}
+                  placementPreference={isConversationMode ? "top" : "bottom"}
                   disabled={loading || uploading || toolsLoading}
                   onSelectedToolsChange={onSelectedToolsChange}
                   onConfirmedToolsChange={onConfirmedToolsChange}
@@ -925,6 +966,17 @@ function ChatInputComponent({
                   onCodeSandboxEnabledChange={onCodeSandboxEnabledChange}
                   onResearchMaxLLMCallsChange={onResearchMaxLLMCallsChange}
                   onResearchMaxToolCallsChange={onResearchMaxToolCallsChange}
+                />
+              ) : null}
+
+              {!isMediaMode ? (
+                <ChatKnowledgeBases
+                  selectedIDs={selectedKnowledgeBaseIDs}
+                  placementPreference={isConversationMode ? "top" : "bottom"}
+                  disabled={loading || uploading}
+                  available={ragAvailable}
+                  unavailableReason={ragAvailabilityReason}
+                  onChange={onSelectedKnowledgeBasesChange}
                 />
               ) : null}
 

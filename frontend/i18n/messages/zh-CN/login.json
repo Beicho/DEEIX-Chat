@@ -92,5 +92,5 @@
   "back": "返回",
   "forgotPassword": "忘记密码?",
   "resettingPassword": "重置中",
-  "debugCode": "开发验证码：{code}"
+  "debugCode": "测试验证码：{code}"
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import type { ChatToolOptions } from "@/features/chat/types/chat-runtime";
 import { Glasses } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -15,11 +16,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  ConversationShareDialog,
-  sharePatchFromDTO,
-  useSidebarConversationField,
-} from "@/entities/conversation";
+import { useSidebarConversationField } from "@/entities/conversation";
+import { ConversationShareDialog, sharePatchFromDTO } from "@/features/chat/components/sections/chat-share-dialog";
 import { ChatArea, ChatAreaLoadError, ChatAreaSkeleton } from "@/features/chat/components/sections/chat-area";
 import { ChatArtifactWorkspace } from "@/features/chat/components/sections/chat-artifact";
 import { ChatEmptyState } from "@/features/chat/components/sections/chat-empty";
@@ -63,6 +61,14 @@ import {
   normalizeImageAttachmentProcessorSelection,
 } from "@/shared/lib/mcp-tool-selection";
 import { resolveChatContentWidthClassName } from "@/shared/model/chat-content-width";
+
+const DEFAULT_TOOL_OPTIONS: ChatToolOptions = {
+  confirmedToolIDs: [],
+  webSearchEnabled: false,
+  codeSandboxEnabled: false,
+  researchMaxLLMCalls: 0,
+  researchMaxToolCalls: 0,
+};
 
 const EMPTY_CONVERSATION_OPTIONS: ConversationOptions = {};
 const EMPTY_LIST: never[] = [];
@@ -143,12 +149,14 @@ export function AppChatArea() {
   } = useSettingsChatPreferences();
   const items = useSidebarConversationField("items");
   const projects = useSidebarConversationField("projects");
+  const projectsLoading = useSidebarConversationField("projectsLoading");
   const prependNewConversation = useSidebarConversationField("prependNewConversation");
   const touchByPublicID = useSidebarConversationField("touchByPublicID");
   const renameByPublicID = useSidebarConversationField("renameByPublicID");
   const upsertConversation = useSidebarConversationField("upsertConversation");
   const {
     cancelResumedGeneration,
+    conversationPublicID: messageDataConversationID,
     loading,
     loadingOlder,
     errorMsg,
@@ -158,7 +166,6 @@ export function AppChatArea() {
     reload,
     replaceMessage,
     resumingActivityLabel,
-    resumingConversationID,
     resumingRunID,
   } = useChatData(conversationID, {
     activeGenerationRunsRef,
@@ -215,6 +222,7 @@ export function AppChatArea() {
     () => projects.find((item) => item.publicID === newConversationProjectID) ?? null,
     [newConversationProjectID, projects],
   );
+  const newConversationDefaultsPending = Boolean(newConversationProjectID && projectsLoading);
   const prependNewConversationInContext = React.useCallback(
     (platformModelName?: string) => prependNewConversation(platformModelName, newConversationProjectID || undefined),
     [newConversationProjectID, prependNewConversation],
@@ -268,6 +276,8 @@ export function AppChatArea() {
   } = useChatModelOptions({
     conversationPublicID: conversationID,
     conversationModel: currentConversation?.model ?? null,
+    newConversationDefaultModel: newConversationProject?.defaultModel ?? "",
+    newConversationDefaultsPending,
     resetToken: newConversationRevision,
   });
   const {
@@ -279,11 +289,19 @@ export function AppChatArea() {
     appendAttachmentsForKey,
   } = useChatComposerState(conversationID, {
     preserveDrafts: preserveConversationDrafts,
-    resetToken: newConversationRevision,
     storageScope: user?.publicID ?? "",
     transient: temporaryMode,
   });
-  const selectionConversationKey = resolveConversationComposerKey(conversationID);
+  const selectionConversationKey = temporaryMode ? "__temporary__" : resolveConversationComposerKey(conversationID);
+  const toolScope = JSON.stringify([user?.publicID, selectionConversationKey, newConversationRevision, routeProjectID]);
+  const [toolState, setToolState] = React.useState({ scope: toolScope, options: DEFAULT_TOOL_OPTIONS });
+  const toolOptions = toolState.scope === toolScope ? toolState.options : DEFAULT_TOOL_OPTIONS;
+  const updateToolOptions = React.useCallback((patch: Partial<ChatToolOptions>) => {
+    setToolState((current) => ({
+      scope: toolScope,
+      options: { ...(current.scope === toolScope ? current.options : DEFAULT_TOOL_OPTIONS), ...patch },
+    }));
+  }, [toolScope]);
   const selectedModel = React.useMemo(
     () => modelOptions.find((item) => item.platformModelName === selectedPlatformModelName) ?? null,
     [modelOptions, selectedPlatformModelName],
@@ -316,12 +334,13 @@ export function AppChatArea() {
     createdConversationID: locallyCreatedConversationID,
     resetToken: newConversationRevision,
     hasConversation: Boolean(conversationID),
-    storageScope: user?.publicID ?? "",
+    storageScope: temporaryMode ? "" : user?.publicID ?? "",
   });
   const {
     availableTools,
     toolsLoading,
     defaultToolIDs,
+    defaultToolsReady,
     onDefaultToolIDsChange,
   } = useChatMCPTools({
     mcpMaxSelectedTools,
@@ -329,6 +348,35 @@ export function AppChatArea() {
     setSelectedToolIDs,
   });
   const newConversationSelectionKey = `${newConversationRevision}:${newConversationProjectID || "unassigned"}`;
+  const warnedUnavailableProjectModelRef = React.useRef("");
+  React.useEffect(() => {
+    const configuredModel = newConversationProject?.defaultModel.trim() ?? "";
+    if (
+      conversationID ||
+      !configuredModel ||
+      modelsLoading ||
+      modelOptions.length === 0 ||
+      modelsErrorMsg.trim() ||
+      modelOptions.some((model) => model.platformModelName === configuredModel)
+    ) {
+      return;
+    }
+
+    const warningKey = `${newConversationSelectionKey}:${configuredModel}`;
+    if (warnedUnavailableProjectModelRef.current === warningKey) {
+      return;
+    }
+    warnedUnavailableProjectModelRef.current = warningKey;
+    toast.warning(t("projectDefaultModelUnavailable", { model: configuredModel }));
+  }, [
+    conversationID,
+    modelOptions,
+    modelsErrorMsg,
+    modelsLoading,
+    newConversationProject?.defaultModel,
+    newConversationSelectionKey,
+    t,
+  ]);
   const newConversationDefaultMCPToolIDs = React.useMemo(
     () => normalizeImageAttachmentProcessorSelection(
       filterAvailableMCPToolIDs(
@@ -353,11 +401,11 @@ export function AppChatArea() {
   const { onSelectedKnowledgeBasesChange, onSelectedSkillsChange, onSelectedToolsChange: applySelectedToolsChange } = useChatConversationDefaults({
     conversationID,
     contextKey: newConversationSelectionKey,
-    defaultsPending: Boolean(newConversationProjectID && !newConversationProject),
+    defaultsPending: newConversationDefaultsPending,
     defaultMCPToolIDs: newConversationDefaultMCPToolIDs,
     defaultSkillIDs: newConversationDefaultSkillIDs,
     defaultKnowledgeBaseIDs: newConversationDefaultKnowledgeBaseIDs,
-    toolsLoading,
+    mcpDefaultsPending: toolsLoading || !defaultToolsReady,
     setSelectedToolIDs,
     setSelectedSkills,
     setSelectedKnowledgeBaseIDs,
@@ -369,8 +417,9 @@ export function AppChatArea() {
       });
       return;
     }
+    updateToolOptions({ confirmedToolIDs: toolOptions.confirmedToolIDs.filter((id) => nextToolIDs.includes(id)) });
     applySelectedToolsChange(nextToolIDs);
-  }, [applySelectedToolsChange, availableTools, t]);
+  }, [applySelectedToolsChange, availableTools, t, toolOptions.confirmedToolIDs, updateToolOptions]);
   const htmlVisualPrompt = useChatVisualPrompt();
 
   const {
@@ -390,7 +439,14 @@ export function AppChatArea() {
     attachments,
     setAttachments,
     appendAttachmentsForKey,
+    temporary: temporaryMode,
   });
+
+  const onTemporaryAttachmentsConsumed = React.useCallback((items: typeof attachments) => {
+    transferAttachments(items);
+    const consumedIDs = new Set(items.map((item) => item.fileID));
+    setAttachments((current) => current.filter((item) => !consumedIDs.has(item.fileID)));
+  }, [setAttachments, transferAttachments]);
 
   const {
     currentLeafMessage,
@@ -399,6 +455,7 @@ export function AppChatArea() {
     onEditUserMessage,
     onContinueAssistantMessage,
     onForkMessage,
+    onDeleteMessage,
     onRetryAssistantMessage,
     onRetryUserMessage,
     onSendMessage,
@@ -419,6 +476,7 @@ export function AppChatArea() {
     selectedPlatformModelName,
     modelOptions,
     selectedToolIDs,
+    toolOptions,
     selectedSkills,
     selectedKnowledgeBaseIDs,
     htmlVisualPromptEnabled: htmlVisualPrompt.enabled,
@@ -448,17 +506,8 @@ export function AppChatArea() {
     resumingActivityLabel,
     resumingRunID,
   });
-  React.useEffect(() => {
-    const normalizedConversationID = resumingConversationID.trim();
-    const normalizedRunID = resumingRunID.trim();
-    if (!normalizedConversationID || !normalizedRunID) {
-      return;
-    }
-    registerConversationRun(normalizedRunID, normalizedConversationID);
-    return () => detachConversationRun(normalizedRunID);
-  }, [detachConversationRun, registerConversationRun, resumingConversationID, resumingRunID]);
   const generating = sending;
-  const uploadDropDisabled = temporaryMode || loading || uploading;
+  const uploadDropDisabled = loading || uploading;
   const onStopActiveMessage = React.useCallback(() => {
     const visibleRunID = currentLeafMessage?.runID?.trim() || "";
     if (resumingRunID && visibleRunID === resumingRunID) {
@@ -632,10 +681,14 @@ export function AppChatArea() {
     model: selectedPlatformModelName,
     options: effectiveOptions,
     selectedToolIDs: temporarySelectedToolIDs,
+    toolOptions,
     selectedSkillIDs: temporarySelectedSkillIDs,
     selectedKnowledgeBaseIDs,
     htmlVisualPromptEnabled: htmlVisualPrompt.enabled,
+    attachments,
     onDraftChange: setDraft,
+    onAttachmentsConsumed: onTemporaryAttachmentsConsumed,
+    releaseAttachments,
   });
   const displayMessages = temporaryMode ? temporaryRuntime.messages : messagesWithInlineError;
   const artifactWorkspace = useChatArtifacts({
@@ -664,9 +717,13 @@ export function AppChatArea() {
 
   const composerSending = temporaryMode ? temporaryRuntime.sending : generating;
   const composerConversationMode = temporaryMode ? temporaryRuntime.messages.length > 0 : isConversationMode;
+  const composerLoading =
+    !temporaryMode &&
+    Boolean(conversationID) &&
+    (loading || messageDataConversationID !== conversationID);
   const chatInputProps = {
     draft,
-    loading: temporaryMode ? false : loading,
+    loading: composerLoading,
     sending: composerSending,
     uploading: temporaryMode ? false : uploading,
     isConversationMode: composerConversationMode,
@@ -676,19 +733,15 @@ export function AppChatArea() {
     ragAvailabilityReason,
     sendShortcut,
     inputHeight,
-    attachments: temporaryMode ? EMPTY_LIST : attachments,
-    uploadingAttachments: temporaryMode ? EMPTY_LIST : uploadingAttachments,
+    attachments,
+    uploadingAttachments,
     modelOptions,
     billingDisplayCurrency,
     billingDisplayUsdToCnyRate,
     selectedPlatformModelName,
     availableTools: temporaryMode ? temporaryAvailableTools : availableTools,
     selectedToolIDs: temporaryMode ? temporarySelectedToolIDs : selectedToolIDs,
-    confirmedToolIDs: temporaryMode ? temporarySelectedToolIDs : selectedToolIDs,
-    webSearchEnabled: false,
-    codeSandboxEnabled: false,
-    researchMaxLLMCalls: 0,
-    researchMaxToolCalls: 0,
+    ...toolOptions,
     selectedSkills,
     selectedKnowledgeBaseIDs,
     defaultToolIDs,
@@ -700,17 +753,18 @@ export function AppChatArea() {
     defaultOptions: selectedModelDefaultOptions,
     modelOptionPolicy,
     modelLoading: modelsLoading,
-    dropActive: temporaryMode ? false : fileDragActive,
+    dropActive: fileDragActive,
     temporaryMode,
+    autoFocusKey: conversationID ?? `${conversationKey}:${newConversationRevision}`,
     onDraftChange: setDraft,
     onModelChange: setSelectedPlatformModelName,
     onModelCatalogRefresh: refreshModelCatalogForComposer,
     onSelectedToolsChange,
-    onConfirmedToolsChange: onSelectedToolsChange,
-    onWebSearchEnabledChange: () => undefined,
-    onCodeSandboxEnabledChange: () => undefined,
-    onResearchMaxLLMCallsChange: () => undefined,
-    onResearchMaxToolCallsChange: () => undefined,
+    onConfirmedToolsChange: (confirmedToolIDs: number[]) => updateToolOptions({ confirmedToolIDs }),
+    onWebSearchEnabledChange: (webSearchEnabled: boolean) => updateToolOptions({ webSearchEnabled }),
+    onCodeSandboxEnabledChange: (codeSandboxEnabled: boolean) => updateToolOptions({ codeSandboxEnabled }),
+    onResearchMaxLLMCallsChange: (researchMaxLLMCalls: number) => updateToolOptions({ researchMaxLLMCalls }),
+    onResearchMaxToolCallsChange: (researchMaxToolCalls: number) => updateToolOptions({ researchMaxToolCalls }),
     maxSelectedSkills: mcpMaxSelectedTools,
     onSelectedSkillsChange,
     onSelectedKnowledgeBasesChange,
@@ -791,16 +845,20 @@ export function AppChatArea() {
                   starred={activeConversationStarred}
                   canOperateConversation={temporaryMode ? false : canOperateConversation}
                   messages={displayMessages}
-                  messagesReadOnly={temporaryMode}
+                  attachmentContentLoader={temporaryMode ? temporaryRuntime.loadAttachmentContent : undefined}
+                  persistMessageFeedback={!temporaryMode}
+                  sendShortcut={sendShortcut}
+                  allowFullToolResults={!temporaryMode}
                   busy={composerSending}
                   messageContentRef={messageContentRef}
                   onScroll={onScroll}
-                  onRetryUserMessage={onRetryUserMessage}
-                  onRetryAssistantMessage={onRetryAssistantMessage}
-                  onContinueAssistantMessage={onContinueAssistantMessage}
-                  onEditAssistantMessage={onEditAssistantMessage}
-                  onEditUserMessage={onEditUserMessage}
+                  onRetryUserMessage={temporaryMode ? temporaryRuntime.onRetryUserMessage : onRetryUserMessage}
+                  onRetryAssistantMessage={temporaryMode ? temporaryRuntime.onRetryAssistantMessage : onRetryAssistantMessage}
+                  onContinueAssistantMessage={temporaryMode ? undefined : onContinueAssistantMessage}
+                  onEditAssistantMessage={temporaryMode ? temporaryRuntime.onEditAssistantMessage : onEditAssistantMessage}
+                  onEditUserMessage={temporaryMode ? temporaryRuntime.onEditUserMessage : onEditUserMessage}
                   onForkMessage={temporaryMode ? undefined : onForkMessage}
+                  onDeleteMessage={temporaryMode ? undefined : onDeleteMessage}
                   modelOptions={modelOptions}
                   selectedPlatformModelName={selectedPlatformModelName}
                   onModelChange={setSelectedPlatformModelName}
@@ -896,6 +954,10 @@ export function AppChatArea() {
             conversationPublicID={actionConversationID}
             conversationTitle={activeConversationTitle}
             defaultMessagePublicIDs={shareDefaultMessagePublicIDs}
+            onExportImage={() => {
+              setShareDialogOpen(false);
+              screenshot.captureFullConversation();
+            }}
             onShareChange={(share) => {
               touchByPublicID(actionConversationID, sharePatchFromDTO(share));
             }}

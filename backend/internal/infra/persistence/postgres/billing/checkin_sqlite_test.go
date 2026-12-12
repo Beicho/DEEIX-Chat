@@ -7,6 +7,7 @@ import (
 
 	domainbilling "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/domain/billing"
 	model "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/models"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/schema"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/repository"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -24,7 +25,7 @@ func TestClaimDailyCheckInIsIdempotentAndWritesOneBalanceTransaction(t *testing.
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
 
-	if err := db.AutoMigrate(&model.BillingAccount{}, &model.BalanceTransaction{}, &model.CheckInRecord{}); err != nil {
+	if err := schema.Migrate(db); err != nil {
 		t.Fatalf("migrate checkin tables: %v", err)
 	}
 

@@ -83,7 +83,8 @@ export function resolveApiBaseURL(): string {
   }
 
   const { hostname, port, origin } = window.location;
-  if ((hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1") && port !== "8080") {
+  if (process.env.NODE_ENV === "development" && port !== "8080" &&
+    ["localhost", "127.0.0.1", "::1", "[::1]"].includes(hostname)) {
     const host = hostname === "::1" ? "[::1]" : hostname;
     return `http://${host}:8080`;
   }

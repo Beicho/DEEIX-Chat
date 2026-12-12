@@ -45,7 +45,7 @@ import {
 } from "@/features/chat/model/message-submit-exchange";
 import { resolveSubmitBlockDescription } from "@/features/chat/model/message-submit-media";
 import { planChatSubmission } from "@/features/chat/model/message-submit-plan";
-import type {
+import type { ChatToolOptions,
   ChatModelOption,
   PendingAttachment,
   PendingExchange,
@@ -77,6 +77,7 @@ export function useChatMessageSubmit({
   selectedPlatformModelName,
   modelOptions,
   selectedToolIDs,
+  toolOptions,
   selectedSkills,
   selectedKnowledgeBaseIDs,
   htmlVisualPromptEnabled,
@@ -129,6 +130,7 @@ export function useChatMessageSubmit({
   selectedPlatformModelName: string;
   modelOptions: ChatModelOption[];
   selectedToolIDs: number[];
+  toolOptions: ChatToolOptions;
   selectedSkills: SkillSummaryDTO[];
   selectedKnowledgeBaseIDs: string[];
   htmlVisualPromptEnabled: boolean;
@@ -352,7 +354,7 @@ export function useChatMessageSubmit({
       let targetBranchScope = plan.targetBranchScope;
       const wasConversationMode = showConversationLayout || visibleMessageCount > 0;
       const createdAt = new Date().toISOString();
-      let sentSuccessfully = false;
+      let terminalResultReceived = false;
       let shouldKeepConversationLayout = false;
       const streamAbortController = new AbortController();
       let targetConversationID = queuedSubmission?.conversationPublicID ?? conversationIDRef.current;
@@ -541,6 +543,7 @@ export function useChatMessageSubmit({
           effectiveAttachments,
           platformModelName,
           selectedToolIDs: plan.selectedToolIDs,
+          toolOptions: queuedSubmission?.toolOptions ?? toolOptions,
           selectedSkills: plan.selectedSkills,
           selectedKnowledgeBaseIDs: plan.selectedKnowledgeBaseIDs,
           htmlVisualPromptEnabled: plan.htmlVisualPromptEnabled,
@@ -551,7 +554,7 @@ export function useChatMessageSubmit({
           signal: streamAbortController.signal,
         });
 
-        sentSuccessfully = true;
+        terminalResultReceived = true;
         const assistantMessageSucceeded = (completed.assistantMessage.status || "success") === "success";
         const completedBranchScope: BranchScope = {
           conversationScopeKey: targetConversationScopeKey,
@@ -735,7 +738,14 @@ export function useChatMessageSubmit({
           activeStreamsRef.current.delete(clientRunID);
         }
         activeGenerationRunsRef?.current.delete(clientRunID);
-        onConversationRunDetached?.(clientRunID);
+        if (terminalResultReceived) {
+          // A resolved stream already has an authoritative terminal result.
+          // Settle locally as a fallback even if the final SSE callback was
+          // missed; only uncertain disconnects should remain detached.
+          onConversationRunFinished?.(clientRunID);
+        } else {
+          onConversationRunDetached?.(clientRunID);
+        }
         if (
           branchRunIsVisible(
             targetBranchScope,
@@ -744,7 +754,7 @@ export function useChatMessageSubmit({
             visibleBranchScopePathRef.current,
             visibleMessagesRef.current,
           ) &&
-          !sentSuccessfully &&
+          !terminalResultReceived &&
           !wasConversationMode &&
           !shouldKeepConversationLayout
         ) {
@@ -765,6 +775,7 @@ export function useChatMessageSubmit({
       modelOptions,
       onConversationCreated,
       onConversationRunDetached,
+      onConversationRunFinished,
       onConversationRunStarted,
       options,
       prependNewConversation,
@@ -777,6 +788,7 @@ export function useChatMessageSubmit({
       selectedPlatformModelName,
       selectedSkills,
       selectedToolIDs,
+      toolOptions,
       sendQueuedAfterCurrentRef,
       setAttachments,
       setBranchSelections,
@@ -865,6 +877,7 @@ export function useChatMessageSubmit({
           platformModelName: selectedPlatformModelName,
           options: sanitizeConversationOptions(options),
           selectedToolIDs: selectedToolIDs.slice(),
+          toolOptions,
           selectedSkills: selectedSkills.slice(),
           selectedKnowledgeBaseIDs: selectedKnowledgeBaseIDs.slice(),
           htmlVisualPromptEnabled,
@@ -889,6 +902,7 @@ export function useChatMessageSubmit({
     selectedSkills,
     selectedKnowledgeBaseIDs,
     selectedToolIDs,
+    toolOptions,
     setAttachments,
     setDraft,
     transferAttachments,
@@ -954,6 +968,7 @@ export function useChatMessageSubmit({
     onEditUserMessage,
     onEditAssistantMessage,
     onForkMessage,
+    onDeleteMessage,
     onCycleMessageBranch,
   } = useChatMessageActions({
     submitMessage,
@@ -962,6 +977,7 @@ export function useChatMessageSubmit({
     onConversationForked,
     conversationIDRef,
     setBranchSelections,
+    reload,
   });
 
   return {
@@ -970,6 +986,7 @@ export function useChatMessageSubmit({
     onEditUserMessage,
     onContinueAssistantMessage,
     onForkMessage,
+    onDeleteMessage,
     onRetryAssistantMessage,
     onRetryUserMessage,
     onSendMessage,

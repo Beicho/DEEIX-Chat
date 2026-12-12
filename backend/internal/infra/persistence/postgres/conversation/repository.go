@@ -15,6 +15,7 @@ import (
 	models "github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/models"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/sqlitevec"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/infra/persistence/vectorutil"
+	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/pkg/textutil"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/repository"
 	"github.com/DEEIX-AI/DEEIX-Chat/backend/internal/shared/sqlutil"
 	"gorm.io/gorm"
@@ -955,6 +956,34 @@ func (r *Repo) CreateMessage(ctx context.Context, item *domainconversation.Messa
 	return nil
 }
 
+// lockConversationForMessageWrite 以会话行为写消息事务的首把锁。消息删除、fork 与
+// 发送路径统一先锁会话行再锁消息行，保证各方加锁顺序一致，不会互等形成死锁。
+func lockConversationForMessageWrite(tx *gorm.DB, conversationID uint) error {
+	var conversation models.Conversation
+	return tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id").
+		Where("id = ?", conversationID).
+		First(&conversation).Error
+}
+
+// lockParentMessageForAppend 锁定即将挂载新消息的父消息并确认其未被删除。并发删除
+// 会把被删消息的子消息重接到祖父节点，若不持锁校验，新建消息会指向已删除的父节点
+// 成为孤儿，后续发送会把它当作叶子解析导致消息在界面上隐身。
+func lockParentMessageForAppend(tx *gorm.DB, parentMessageID uint) error {
+	var parent models.Message
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id").
+		Where("id = ?", parentMessageID).
+		First(&parent).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			// 模型带软删除作用域，查不到即父消息已被删除（或本就不存在）。
+			return repository.ErrMessageParentDeleted
+		}
+		return err
+	}
+	return nil
+}
+
 // CreateAssistantBranchMessage 原子创建 assistant 分支消息并递增会话消息数。
 func (r *Repo) CreateAssistantBranchMessage(ctx context.Context, assistantMessage *domainconversation.Message) error {
 	if assistantMessage == nil || assistantMessage.ParentMessageID == nil {
@@ -962,6 +991,12 @@ func (r *Repo) CreateAssistantBranchMessage(ctx context.Context, assistantMessag
 	}
 	attachmentSnapshot := assistantMessage.Attachments
 	return translateError(r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockConversationForMessageWrite(tx, assistantMessage.ConversationID); err != nil {
+			return err
+		}
+		if err := lockParentMessageForAppend(tx, *assistantMessage.ParentMessageID); err != nil {
+			return err
+		}
 		entity := toMessageModel(assistantMessage)
 		if err := tx.Create(&entity).Error; err != nil {
 			return err
@@ -995,6 +1030,14 @@ func (r *Repo) CreateMessagePairWithUserAttachments(
 	userAttachmentSnapshot := userMessage.Attachments
 	assistantAttachmentSnapshot := assistantMessage.Attachments
 	return translateError(r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockConversationForMessageWrite(tx, userMessage.ConversationID); err != nil {
+			return err
+		}
+		if userMessage.ParentMessageID != nil {
+			if err := lockParentMessageForAppend(tx, *userMessage.ParentMessageID); err != nil {
+				return err
+			}
+		}
 		userEntity := toMessageModel(userMessage)
 		if err := tx.Create(&userEntity).Error; err != nil {
 			return err
@@ -1880,7 +1923,8 @@ func (r *Repo) ListMessageBookmarks(ctx context.Context, userID uint, queryText 
 		Model(&models.MessageBookmark{}).
 		Joins("JOIN chat_messages AS m ON m.id = message_bookmarks.message_id AND m.user_id = message_bookmarks.user_id").
 		Joins("JOIN chat_conversations AS c ON c.id = message_bookmarks.conversation_id AND c.user_id = message_bookmarks.user_id").
-		Where("message_bookmarks.user_id = ?", userID)
+		Where("message_bookmarks.user_id = ?", userID).
+		Where("m.deleted_at IS NULL AND m.status <> ? AND c.deleted_at IS NULL", "deleted")
 
 	if normalized := strings.TrimSpace(queryText); normalized != "" {
 		like := "%" + sqlutil.EscapeLIKE(strings.ToLower(normalized)) + "%"
@@ -1985,22 +2029,31 @@ const (
 	chatContextRecordArtifact   = "artifact"
 )
 
-const maxConversationEventDetailPayloadBytes = 1024 * 1024
+// maxConversationEventDetailJSONBytes 限制单个详情字段进入应用内存与 HTTP 响应的大小。
+const maxConversationEventDetailJSONBytes = 1024 * 1024
 
-func conversationEventPayloadSizeExpression(db *gorm.DB) string {
+// maxConversationToolCallDetailJSONBytes 限制用户按需查看单个工具调用原始结果的大小。
+const maxConversationToolCallDetailJSONBytes = 8 * 1024 * 1024
+
+func conversationEventJSONSizeExpression(db *gorm.DB, column string) string {
+	switch column {
+	case "payload_json", "input_json", "output_json", "error_json":
+	default:
+		panic("unsupported conversation event JSON column")
+	}
 	if db != nil && db.Dialector != nil {
 		switch db.Dialector.Name() {
 		case "postgres":
-			return "OCTET_LENGTH(payload_json)"
+			return fmt.Sprintf("OCTET_LENGTH(%s)", column)
 		case "sqlite":
-			return "LENGTH(CAST(payload_json AS BLOB))"
+			return fmt.Sprintf("LENGTH(CAST(%s AS BLOB))", column)
 		}
 	}
-	return "LENGTH(payload_json)"
+	return fmt.Sprintf("LENGTH(%s)", column)
 }
 
 func conversationEventSummarySelectColumns(db *gorm.DB) []string {
-	payloadSize := conversationEventPayloadSizeExpression(db)
+	payloadSize := conversationEventJSONSizeExpression(db, "payload_json")
 	return []string{
 		"id",
 		"message_id",
@@ -2026,20 +2079,47 @@ func conversationEventSummarySelectColumns(db *gorm.DB) []string {
 		"created_at",
 		"updated_at",
 		payloadSize + " AS payload_size_bytes",
-		fmt.Sprintf("CASE WHEN %s > %d THEN TRUE ELSE FALSE END AS payload_omitted", payloadSize, maxConversationEventDetailPayloadBytes),
+		fmt.Sprintf("CASE WHEN %s > %d THEN TRUE ELSE FALSE END AS payload_omitted", payloadSize, maxConversationEventDetailJSONBytes),
 	}
 }
 
 func conversationEventDetailSelectColumns(db *gorm.DB) []string {
-	payloadSize := conversationEventPayloadSizeExpression(db)
+	payloadSize := conversationEventJSONSizeExpression(db, "payload_json")
+	inputSize := conversationEventJSONSizeExpression(db, "input_json")
+	outputSize := conversationEventJSONSizeExpression(db, "output_json")
+	errorSize := conversationEventJSONSizeExpression(db, "error_json")
 	return append(
 		conversationEventSummarySelectColumns(db),
 		"content_markdown",
-		fmt.Sprintf("CASE WHEN %s <= %d THEN payload_json ELSE '' END AS payload_json", payloadSize, maxConversationEventDetailPayloadBytes),
-		"input_json",
-		"output_json",
-		"error_json",
+		fmt.Sprintf("CASE WHEN %s <= %d THEN payload_json ELSE '' END AS payload_json", payloadSize, maxConversationEventDetailJSONBytes),
+		inputSize+" AS input_size_bytes",
+		fmt.Sprintf("CASE WHEN %s > %d THEN TRUE ELSE FALSE END AS input_omitted", inputSize, maxConversationEventDetailJSONBytes),
+		fmt.Sprintf("CASE WHEN %s <= %d THEN input_json ELSE '' END AS input_json", inputSize, maxConversationEventDetailJSONBytes),
+		outputSize+" AS output_size_bytes",
+		fmt.Sprintf("CASE WHEN %s > %d THEN TRUE ELSE FALSE END AS output_omitted", outputSize, maxConversationEventDetailJSONBytes),
+		fmt.Sprintf("CASE WHEN %s <= %d THEN output_json ELSE '' END AS output_json", outputSize, maxConversationEventDetailJSONBytes),
+		errorSize+" AS error_size_bytes",
+		fmt.Sprintf("CASE WHEN %s > %d THEN TRUE ELSE FALSE END AS error_omitted", errorSize, maxConversationEventDetailJSONBytes),
+		fmt.Sprintf("CASE WHEN %s <= %d THEN error_json ELSE '' END AS error_json", errorSize, maxConversationEventDetailJSONBytes),
 	)
+}
+
+func conversationToolCallDetailSelectColumns(db *gorm.DB) []string {
+	outputSize := conversationEventJSONSizeExpression(db, "output_json")
+	errorSize := conversationEventJSONSizeExpression(db, "error_json")
+	totalSize := "(" + outputSize + " + " + errorSize + ")"
+	return []string{
+		"run_id",
+		"tool_call_id",
+		"tool_name",
+		"status",
+		outputSize + " AS output_size_bytes",
+		fmt.Sprintf("CASE WHEN %s > 0 AND %s > %d THEN TRUE ELSE FALSE END AS output_omitted", outputSize, totalSize, maxConversationToolCallDetailJSONBytes),
+		fmt.Sprintf("CASE WHEN %s <= %d THEN output_json ELSE '' END AS output_json", totalSize, maxConversationToolCallDetailJSONBytes),
+		errorSize + " AS error_size_bytes",
+		fmt.Sprintf("CASE WHEN %s > 0 AND %s > %d THEN TRUE ELSE FALSE END AS error_omitted", errorSize, totalSize, maxConversationToolCallDetailJSONBytes),
+		fmt.Sprintf("CASE WHEN %s <= %d THEN error_json ELSE '' END AS error_json", totalSize, maxConversationToolCallDetailJSONBytes),
+	}
 }
 
 // CreateConversationRun 写入会话运行日志。
@@ -2375,6 +2455,40 @@ func (r *Repo) GetConversationEventLog(ctx context.Context, eventID uint) (*doma
 		return nil, repository.ErrNotFound
 	}
 	return &results[0], nil
+}
+
+// GetConversationToolCallDetail 查询当前用户指定运行内的工具调用结果详情。
+func (r *Repo) GetConversationToolCallDetail(
+	ctx context.Context,
+	userID uint,
+	runID string,
+	toolCallID string,
+) (*domainconversation.ToolCallDetail, error) {
+	var item models.ChatRunEvent
+	if err := r.db.WithContext(ctx).
+		Select(conversationToolCallDetailSelectColumns(r.db)).
+		Where(
+			"user_id = ? AND run_id = ? AND event_scope = ? AND tool_call_id = ?",
+			userID,
+			runID,
+			chatRunEventScopeToolCall,
+			toolCallID,
+		).
+		Take(&item).Error; err != nil {
+		return nil, translateError(err)
+	}
+	return &domainconversation.ToolCallDetail{
+		RunID:           item.RunID,
+		ToolCallID:      item.ToolCallID,
+		ToolName:        item.ToolName,
+		Status:          item.Status,
+		OutputJSON:      item.OutputJSON,
+		OutputSizeBytes: item.OutputSizeBytes,
+		OutputOmitted:   item.OutputOmitted,
+		ErrorJSON:       item.ErrorJSON,
+		ErrorSizeBytes:  item.ErrorSizeBytes,
+		ErrorOmitted:    item.ErrorOmitted,
+	}, nil
 }
 
 func (r *Repo) hydrateConversationEventRunMetadata(ctx context.Context, results []domainconversation.EventLog) error {
@@ -2764,10 +2878,10 @@ func (r *Repo) GetActiveFileProcessingStatusesByIDs(ctx context.Context, userID 
 	}
 	if err := r.db.WithContext(ctx).
 		Select(
-			"file_id", "detected_mime", "file_category",
+			"file_id", "file_name", "mime_type", "detected_mime", "file_category", "storage_path", "status",
 			"processing_status", "processing_ready", "processing_error_code", "processing_error_message",
 			"extract_status", "extract_chars", "extract_pages", "preview_text", "ocr_used",
-			"rag_ready", "rag_reason", "embed_status", "embed_error", "chunk_count",
+			"rag_ready", "rag_reason", "embed_status", "embed_signature", "embed_error", "chunk_count",
 			"processing_started_at", "processing_completed_at", "updated_at",
 		).
 		Where("user_id = ? AND status = ? AND file_id IN ?", userID, "active", fileIDs).
@@ -3216,6 +3330,26 @@ func getOrInitQuotaForUpdate(tx *gorm.DB, userID uint, defaultQuotaBytes int64) 
 		}
 	}
 	return &quota, nil
+}
+
+// QueueFileEmbedding 原子登记指定向量空间的待执行任务。
+// 同一签名已经排队、执行或完成时不会重复登记；失败和失效任务允许重新排队。
+func (r *Repo) QueueFileEmbedding(ctx context.Context, userID uint, fileID string, embeddingSignature string) (bool, error) {
+	fileID = strings.TrimSpace(fileID)
+	embeddingSignature = strings.TrimSpace(embeddingSignature)
+	if fileID == "" || embeddingSignature == "" {
+		return false, repository.ErrInvalidInput
+	}
+	result := r.db.WithContext(ctx).
+		Model(&models.FileObject{}).
+		Where("user_id = ? AND file_id = ? AND status = ?", userID, fileID, "active").
+		Where("NOT (embed_signature = ? AND embed_status IN ?)", embeddingSignature, []string{"queued", "processing", "ready"}).
+		Updates(map[string]interface{}{
+			"embed_status":    "queued",
+			"embed_signature": embeddingSignature,
+			"embed_error":     "",
+		})
+	return result.RowsAffected > 0, translateError(result.Error)
 }
 
 // ClaimFileEmbedding 原子领取指定向量空间的文件任务。
@@ -4439,8 +4573,14 @@ func toConversationEventLogDomains(items []models.ChatRunEvent) []domainconversa
 			ToolName:         item.ToolName,
 			LatencyMS:        item.LatencyMS,
 			InputJSON:        item.InputJSON,
+			InputSizeBytes:   item.InputSizeBytes,
+			InputOmitted:     item.InputOmitted,
 			OutputJSON:       item.OutputJSON,
+			OutputSizeBytes:  item.OutputSizeBytes,
+			OutputOmitted:    item.OutputOmitted,
 			ErrorJSON:        item.ErrorJSON,
+			ErrorSizeBytes:   item.ErrorSizeBytes,
+			ErrorOmitted:     item.ErrorOmitted,
 			StartedAt:        item.StartedAt,
 			EndedAt:          item.EndedAt,
 			CreatedAt:        item.CreatedAt,
@@ -4599,9 +4739,9 @@ func toConversationMessageTraceModel(item *domainconversation.MessageTrace) mode
 		RoundID:         item.RoundID,
 		ParentEventID:   item.ParentEventID,
 		Title:           item.Title,
-		Summary:         item.Summary,
-		ContentMarkdown: item.ContentMarkdown,
-		PayloadJSON:     item.PayloadJSON,
+		Summary:         textutil.SanitizeForTextColumn(item.Summary),
+		ContentMarkdown: textutil.SanitizeForTextColumn(item.ContentMarkdown),
+		PayloadJSON:     textutil.SanitizeForTextColumn(item.PayloadJSON),
 		Seq:             item.Seq,
 		StartedAt:       startedAt,
 		EndedAt:         item.EndedAt,
@@ -4660,9 +4800,9 @@ func toConversationMessageTraceEventModel(item *domainconversation.MessageTraceE
 		ParentEventID:   item.ParentEventID,
 		Status:          item.Status,
 		Title:           item.Title,
-		Summary:         item.Summary,
-		ContentMarkdown: item.ContentMarkdown,
-		PayloadJSON:     item.PayloadJSON,
+		Summary:         textutil.SanitizeForTextColumn(item.Summary),
+		ContentMarkdown: textutil.SanitizeForTextColumn(item.ContentMarkdown),
+		PayloadJSON:     textutil.SanitizeForTextColumn(item.PayloadJSON),
 		Seq:             item.Seq,
 		StartedAt:       startedAt,
 		EndedAt:         item.EndedAt,
@@ -4695,9 +4835,9 @@ func toConversationToolCallModel(item *domainconversation.ToolCall) models.ChatR
 		MCPServerName:  item.MCPServerName,
 		Status:         item.Status,
 		LatencyMS:      item.LatencyMS,
-		InputJSON:      item.InputJSON,
-		OutputJSON:     item.OutputJSON,
-		ErrorJSON:      item.ErrorJSON,
+		InputJSON:      textutil.SanitizeForTextColumn(item.InputJSON),
+		OutputJSON:     textutil.SanitizeForTextColumn(item.OutputJSON),
+		ErrorJSON:      textutil.SanitizeForTextColumn(item.ErrorJSON),
 		StartedAt:      startedAt,
 	}
 }
@@ -5242,7 +5382,7 @@ func (r *Repo) SearchMessageChunks(ctx context.Context, input repository.Message
 	return results, nil
 }
 
-// MarkEmbeddedFilesStale 将缺少当前向量空间签名分片的 ready/processing 文件标记为 stale。
+// MarkEmbeddedFilesStale 将缺少当前向量空间签名分片的 queued/processing/ready 文件标记为 stale。
 func (r *Repo) MarkEmbeddedFilesStale(ctx context.Context, activeSignature string) (int64, error) {
 	activeSignature = strings.TrimSpace(activeSignature)
 	if activeSignature == "" {
@@ -5250,7 +5390,7 @@ func (r *Repo) MarkEmbeddedFilesStale(ctx context.Context, activeSignature strin
 	}
 	result := r.db.WithContext(ctx).
 		Model(&models.FileObject{}).
-		Where("embed_status IN ? AND status = ?", []string{"ready", "processing"}, "active").
+		Where("embed_status IN ? AND status = ?", []string{"queued", "processing", "ready"}, "active").
 		Where(`NOT EXISTS (
 			SELECT 1
 			FROM file_chunks

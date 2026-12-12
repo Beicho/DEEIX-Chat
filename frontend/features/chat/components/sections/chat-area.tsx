@@ -1,8 +1,16 @@
 "use client";
 
 import { ArrowDownToLine, Check } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import * as React from "react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { useMessageBookmark } from "@/features/chat/hooks/use-message-bookmark";
+import { useMessageSpeech } from "@/features/chat/hooks/use-message-speech";
+import { resolvePersistedPublicID } from "@/features/chat/model/message-submit";
+import type { SendShortcut } from "@/features/settings/types/settings";
 import { CenteredEmptyState } from "@/components/ui/empty-state";
 import {
   MessageScroller,
@@ -12,7 +20,6 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
   useMessageScroller,
-  useMessageScrollerScrollable,
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -45,78 +52,16 @@ import { PoweredByDeeix } from "@/shared/components/powered-by-deeix";
 import { useBranding } from "@/shared/config/branding-provider";
 import type { BillingDisplayCurrency } from "@/shared/lib/billing-display";
 
-function ScrollToLiveUser({
-  scrollKey,
-  viewportRef,
-}: {
-  scrollKey: string;
-  viewportRef: React.RefObject<HTMLDivElement | null>;
-}): null {
-  const handledScrollKeyRef = React.useRef("");
-  const followWhenOverflowingRef = React.useRef(false);
-  const { scrollToEnd, scrollToMessage } = useMessageScroller();
-  const scrollable = useMessageScrollerScrollable();
+function LiveMessageFollower({ activeKey }: { activeKey: string }): null {
+  const { scrollToEnd } = useMessageScroller();
 
   React.useLayoutEffect(() => {
-    if (!scrollKey) {
-      handledScrollKeyRef.current = "";
-      followWhenOverflowingRef.current = false;
+    if (!activeKey) {
       return;
     }
-    if (handledScrollKeyRef.current === scrollKey) {
-      return;
-    }
-
-    handledScrollKeyRef.current = scrollKey;
-    let secondFrameID: number | null = null;
-    const firstFrameID = window.requestAnimationFrame(() => {
-      secondFrameID = window.requestAnimationFrame(() => {
-        const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
-        followWhenOverflowingRef.current = true;
-        scrollToMessage(scrollKey, {
-          align: "start",
-          behavior: reducedMotion ? "auto" : "smooth",
-        });
-      });
-    });
-    return () => {
-      window.cancelAnimationFrame(firstFrameID);
-      if (secondFrameID !== null) {
-        window.cancelAnimationFrame(secondFrameID);
-      }
-    };
-  }, [scrollKey, scrollToMessage]);
-
-  React.useLayoutEffect(() => {
-    if (!scrollKey || !scrollable.end || !followWhenOverflowingRef.current) {
-      return;
-    }
-    followWhenOverflowingRef.current = false;
-    scrollToEnd({ behavior: "auto" });
-  }, [scrollKey, scrollToEnd, scrollable.end]);
-
-  React.useEffect(() => {
-    const viewport = viewportRef.current;
-    if (!scrollKey || !viewport) {
-      return;
-    }
-    const stopFollowing = () => {
-      followWhenOverflowingRef.current = false;
-    };
-    const stopFollowingFromKeyboard = (event: KeyboardEvent) => {
-      if (["ArrowDown", "ArrowUp", "End", "Home", "PageDown", "PageUp", " "].includes(event.key)) {
-        stopFollowing();
-      }
-    };
-    viewport.addEventListener("wheel", stopFollowing, { passive: true });
-    viewport.addEventListener("touchmove", stopFollowing, { passive: true });
-    viewport.addEventListener("keydown", stopFollowingFromKeyboard);
-    return () => {
-      viewport.removeEventListener("wheel", stopFollowing);
-      viewport.removeEventListener("touchmove", stopFollowing);
-      viewport.removeEventListener("keydown", stopFollowingFromKeyboard);
-    };
-  }, [scrollKey, viewportRef]);
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    scrollToEnd({ behavior: reducedMotion ? "auto" : "smooth" });
+  }, [activeKey, scrollToEnd]);
 
   return null;
 }
@@ -152,6 +97,8 @@ type ChatAreaProps = {
   canOperateConversation: boolean;
   messages: ChatAreaMessage[];
   messagesReadOnly?: boolean;
+  persistMessageFeedback?: boolean;
+  sendShortcut?: SendShortcut;
   busy: boolean;
   messageContentRef: React.RefObject<HTMLDivElement | null>;
   onScroll: (event: React.UIEvent<HTMLDivElement>) => void;
@@ -161,6 +108,7 @@ type ChatAreaProps = {
   onEditAssistantMessage: (message: ChatAreaMessage, content: string) => Promise<boolean> | boolean;
   onEditUserMessage: (message: ChatAreaMessage, content: string) => Promise<boolean> | boolean;
   onForkMessage?: (message: ChatAreaMessage) => Promise<void> | void;
+  onDeleteMessage?: (message: ChatAreaMessage) => Promise<void> | void;
   modelOptions: ChatModelOption[];
   selectedPlatformModelName: string;
   onModelChange: (platformModelName: string) => void;
@@ -183,6 +131,7 @@ type ChatAreaProps = {
   markdownRender?: boolean;
   autoExpandThinking?: boolean;
   autoExpandToolCalls?: boolean;
+  allowFullToolResults?: boolean;
   showModelInfo?: boolean;
   showLatency?: boolean;
   showTokenUsage?: boolean;
@@ -329,6 +278,7 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
   onEditAssistantMessage,
   onEditUserMessage,
   onForkMessage,
+  onDeleteMessage,
   modelOptions,
   selectedPlatformModelName,
   onModelChange,
@@ -337,11 +287,19 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
   onEditImageAttachment,
   onExtendVideoAttachment,
   onCycleMessageBranch,
+  bookmarked,
+  onToggleBookmark,
+  speechSupported,
+  speechActive,
+  speechPaused,
+  onToggleSpeech,
+  sendShortcut,
   onReactAssistantMessage,
   onOpenCodeArtifact,
   markdownRender,
   autoExpandThinking,
   autoExpandToolCalls,
+  allowFullToolResults,
   showModelInfo,
   showLatency,
   showTokenUsage,
@@ -363,6 +321,7 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
   onEditAssistantMessage: (message: ChatAreaMessage, content: string) => Promise<boolean> | boolean;
   onEditUserMessage: (message: ChatAreaMessage, content: string) => Promise<boolean> | boolean;
   onForkMessage?: (message: ChatAreaMessage) => Promise<void> | void;
+  onDeleteMessage?: (message: ChatAreaMessage) => Promise<void> | void;
   modelOptions: ChatModelOption[];
   selectedPlatformModelName: string;
   onModelChange: (platformModelName: string) => void;
@@ -371,11 +330,19 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
   onEditImageAttachment?: (attachment: MessageAttachment, sourceModelName?: string) => void;
   onExtendVideoAttachment?: (attachment: MessageAttachment, sourceModelName?: string) => void;
   onCycleMessageBranch: (parentPublicID: string | null, direction: "previous" | "next") => void;
+  bookmarked: boolean;
+  onToggleBookmark?: (publicID: string) => void;
+  speechSupported: boolean;
+  speechActive: boolean;
+  speechPaused: boolean;
+  onToggleSpeech: (message: ChatAreaMessage) => void;
+  sendShortcut: SendShortcut;
   onReactAssistantMessage: (publicID: string, reaction: AssistantReaction) => void;
   onOpenCodeArtifact?: (message: ChatAreaMessage, artifact: OpenCodeArtifactInput) => void;
   markdownRender: boolean;
   autoExpandThinking: boolean;
   autoExpandToolCalls: boolean;
+  allowFullToolResults: boolean;
   showModelInfo: boolean;
   showLatency: boolean;
   showTokenUsage: boolean;
@@ -432,12 +399,23 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
     await copy(item.content, { key: copyKey });
   }, [copy, copyKey, item.content]);
 
+  const persisted = !readOnly && !item.isPending && !item.isStreaming && resolvePersistedPublicID(item.publicID);
+  const messageActions = {
+    sendShortcut,
+    bookmarked,
+    onToggleBookmark: persisted && onToggleBookmark ? () => onToggleBookmark(item.publicID) : undefined,
+    onDeleteMessage: persisted && item.parentPublicID && !busy && onDeleteMessage
+      ? () => onDeleteMessage(item)
+      : undefined,
+  };
+
   if (isUser) {
     return (
       <ChatMessageUser
         item={item}
         busy={busy}
         onRetryUserMessage={onRetryUserMessage}
+        {...messageActions}
         onEditUserMessage={onEditUserMessage}
         modelOptions={modelOptions}
         selectedPlatformModelName={selectedPlatformModelName}
@@ -458,6 +436,12 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
       <ChatMessageBot
         item={item}
         busy={busy}
+        {...messageActions}
+        onForkMessage={persisted && onForkMessage ? () => onForkMessage(item) : undefined}
+        speechSupported={speechSupported}
+        speechActive={speechActive}
+        speechPaused={speechPaused}
+        onToggleSpeech={() => onToggleSpeech(item)}
         reaction={reaction}
         onRetryAssistantMessage={onRetryAssistantMessage}
         onContinueAssistantMessage={onContinueAssistantMessage}
@@ -468,8 +452,12 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
         copySucceeded={isCopied(copyKey)}
         attachmentContentLoader={attachmentContentLoader}
         onEditImageAttachment={onEditImageAttachment}
+        onExtendVideoAttachment={sourceSupportsVideoExtension ? onExtendVideoAttachment : undefined}
         artifactActions={artifactActions}
         markdownRender={markdownRender}
+        autoExpandThinking={autoExpandThinking}
+        autoExpandToolCalls={autoExpandToolCalls}
+        allowFullToolResults={allowFullToolResults}
         showModelInfo={showModelInfo}
         showLatency={showLatency}
         showTokenUsage={showTokenUsage}
@@ -497,12 +485,21 @@ const ChatMessageRow = React.memo(function ChatMessageRow({
     </div>
   );
 }, (previous, next) => (
+  previous.bookmarked === next.bookmarked &&
+  previous.sendShortcut === next.sendShortcut &&
+  previous.speechSupported === next.speechSupported &&
+  previous.speechActive === next.speechActive &&
+  previous.speechPaused === next.speechPaused &&
+  previous.onToggleBookmark === next.onToggleBookmark &&
+  previous.onDeleteMessage === next.onDeleteMessage &&
+  previous.onForkMessage === next.onForkMessage &&
   previous.busy === next.busy &&
   previous.readOnly === next.readOnly &&
   previous.reaction === next.reaction &&
   previous.markdownRender === next.markdownRender &&
   previous.autoExpandThinking === next.autoExpandThinking &&
   previous.autoExpandToolCalls === next.autoExpandToolCalls &&
+  previous.allowFullToolResults === next.allowFullToolResults &&
   previous.showModelInfo === next.showModelInfo &&
   previous.showLatency === next.showLatency &&
   previous.showTokenUsage === next.showTokenUsage &&
@@ -530,6 +527,8 @@ export function ChatArea({
   canOperateConversation,
   messages,
   messagesReadOnly = false,
+  persistMessageFeedback = true,
+  sendShortcut = "enter",
   busy,
   messageContentRef,
   onScroll,
@@ -539,6 +538,7 @@ export function ChatArea({
   onEditAssistantMessage,
   onEditUserMessage,
   onForkMessage,
+  onDeleteMessage,
   modelOptions,
   selectedPlatformModelName,
   onModelChange,
@@ -561,6 +561,7 @@ export function ChatArea({
   markdownRender = true,
   autoExpandThinking = true,
   autoExpandToolCalls = true,
+  allowFullToolResults = false,
   showModelInfo = true,
   showLatency = true,
   showTokenUsage = true,
@@ -574,13 +575,21 @@ export function ChatArea({
   screenshot,
 }: ChatAreaProps) {
   const t = useTranslations("chat");
-  const { getReaction, onReactAssistantMessage } = useChatMessageFeedback(messages);
+  const { getReaction, onReactAssistantMessage } = useChatMessageFeedback(messages, {
+    persist: persistMessageFeedback,
+  });
   const stableOnRetryUserMessage = useStableEvent(onRetryUserMessage);
   const stableOnRetryAssistantMessage = useStableEvent(onRetryAssistantMessage);
   const stableOnContinueAssistantMessage = useStableEvent(onContinueAssistantMessage ?? ((): undefined => undefined));
   const stableOnEditAssistantMessage = useStableEvent(onEditAssistantMessage);
   const stableOnEditUserMessage = useStableEvent(onEditUserMessage);
   const stableOnForkMessage = useStableEvent(onForkMessage ?? ((): undefined => undefined));
+  const [deleteTarget, setDeleteTarget] = React.useState<ChatAreaMessage | null>(null);
+  const canDeleteTarget = deleteTarget && messages.some((item) => item.publicID === deleteTarget.publicID);
+  const { getBookmarked, onToggleMessageBookmark } = useMessageBookmark(messages);
+  const toggleBookmark = useStableEvent(onToggleMessageBookmark);
+  const speech = useMessageSpeech(useLocale());
+  const toggleSpeech = useStableEvent(speech.toggleMessageSpeech);
   const stableOnModelChange = useStableEvent(onModelChange);
   const stableOnModelCatalogRefresh = useStableEvent(onModelCatalogRefresh ?? ((): undefined => undefined));
   const stableOnEditImageAttachment = useStableEvent((attachment: MessageAttachment, sourceModelName?: string) => {
@@ -689,20 +698,17 @@ export function ChatArea({
       ) : null}
 
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        <MessageScrollerProvider>
+        <MessageScrollerProvider autoScroll={Boolean(liveUserScrollKey)}>
           <MessageScroller>
-            <ScrollToLiveUser
-              scrollKey={liveUserScrollKey}
-              viewportRef={messageViewportBoundaryRef}
-            />
+            <LiveMessageFollower activeKey={liveUserScrollKey} />
             <MessageScrollerViewport
               ref={messageViewportBoundaryRef}
-              className="px-3 pb-8 pt-2 md:px-6"
+              className="px-3 pt-2 has-data-[screenshot-capturing=true]:pb-8 md:px-6"
               onScroll={onScroll}
             >
               <MessageScrollerContent
                 ref={messageContentRef}
-                className={cn("mx-auto w-full gap-0", contentWidthClassName)}
+                className={cn("mx-auto w-full gap-0 pb-8 data-[screenshot-capturing=true]:pb-0", contentWidthClassName)}
                 style={{ fontFamily: "var(--font-chat)", fontWeight: "var(--font-chat-weight)" }}
               >
                 <ChatScreenshotBrandMark placement="top" />
@@ -734,6 +740,14 @@ export function ChatArea({
                       onEditAssistantMessage={stableOnEditAssistantMessage}
                       onEditUserMessage={stableOnEditUserMessage}
                       onForkMessage={onForkMessage ? stableOnForkMessage : undefined}
+                      onDeleteMessage={onDeleteMessage ? setDeleteTarget : undefined}
+                      sendShortcut={sendShortcut}
+                      bookmarked={getBookmarked(item)}
+                      onToggleBookmark={persistMessageFeedback && !messagesReadOnly ? toggleBookmark : undefined}
+                      speechSupported={speech.supported}
+                      speechActive={speech.activeMessageKey === item.key}
+                      speechPaused={speech.activeMessageKey === item.key && speech.paused}
+                      onToggleSpeech={toggleSpeech}
                       modelOptions={modelOptions}
                       selectedPlatformModelName={selectedPlatformModelName}
                       onModelChange={stableOnModelChange}
@@ -747,6 +761,7 @@ export function ChatArea({
                       markdownRender={markdownRender}
                       autoExpandThinking={autoExpandThinking}
                       autoExpandToolCalls={autoExpandToolCalls}
+                      allowFullToolResults={allowFullToolResults}
                       showModelInfo={showModelInfo}
                       showLatency={showLatency}
                       showTokenUsage={showTokenUsage}
@@ -846,6 +861,22 @@ export function ChatArea({
           </MessageScroller>
         </MessageScrollerProvider>
       </div>
+      <AlertDialog open={Boolean(canDeleteTarget)} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("messages.deleteConfirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("messages.deleteConfirmDescription")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("messages.deleteCancelAction")}</AlertDialogCancel>
+            <AlertDialogAction disabled={busy || !canDeleteTarget} onClick={() => {
+              if (deleteTarget && canDeleteTarget) void onDeleteMessage?.(deleteTarget);
+            }}>
+              {t("messages.deleteConfirmAction")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

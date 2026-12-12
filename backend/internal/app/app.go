@@ -221,7 +221,12 @@ func NewApp() (*App, error) {
 	}
 	fingerprintRepo := securityrepo.NewRepo(db)
 	fingerprintService := appsecurity.NewFingerprintService(fingerprintRepo)
-	securityProofStore := platformcache.NewSecurityProofStore(redisClient)
+	var securityProofStore appsecurity.ProofStore
+	if memoryCache != nil {
+		securityProofStore = memoryCache
+	} else {
+		securityProofStore = platformcache.NewSecurityProofStore(redisClient)
+	}
 	securitySnapshot := runtimeCfg.Snapshot()
 	powDefaultDifficulty := securitySnapshot.PoWBaseDifficulty["default"]
 	powService := appsecurity.NewPoWService(appsecurity.PoWServiceOptions{
@@ -398,6 +403,7 @@ func NewApp() (*App, error) {
 	contentModerationModule := contentmoderationhttp.NewModule(contentModerationHandler)
 	userService.SetAvatarContentOpener(avatarContentOpener{conversationService: conversationService})
 	userService.SetAvatarFileValidator(conversationService)
+	userService.SetActivityStatsRepository(billingRepo)
 	authService.SetAvatarFileValidator(conversationService)
 	memoryService.SetCacheInvalidator(conversationService.InvalidateMemoryCache)
 	shutdownSignal := lifecycle.NewShutdown()
@@ -566,6 +572,7 @@ func NewApp() (*App, error) {
 	knowledgeBaseService.SetFileCleaner(conversationService)
 	knowledgeBaseService.SetFileContentOpener(conversationService)
 	knowledgeBaseService.SetFileUploader(conversationService)
+	knowledgeBaseService.SetFileEmbeddingSubmitter(processingService)
 	knowledgeBaseService.SetLogger(log)
 	conversationService.SetKnowledgeBaseResolver(knowledgeBaseService)
 	knowledgeBaseHandler := knowledgebasehttp.NewHandler(knowledgeBaseService, runtimeCfg)

@@ -111,7 +111,7 @@ export function RecentToolbar({
     [t],
   );
   const filterGroups = (
-    <div className="flex w-full min-w-0 items-center gap-1 overflow-x-auto whitespace-nowrap pb-0.5 [scrollbar-width:none] [-ms-overflow-style:none] md:w-auto md:justify-end md:pb-0 [&::-webkit-scrollbar]:hidden">
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-1 whitespace-nowrap pb-0.5 md:w-auto md:justify-end md:pb-0">
       <RecentFilterGroup
         label={t("status")}
         value={statusFilter}

@@ -213,17 +213,8 @@ func (r *Repo) ListMultiAccountCandidates(ctx context.Context, limit int) ([]dom
 	if limit > 100 {
 		limit = 100
 	}
-	var tableName string
-	if err := r.db.WithContext(ctx).Raw(`SELECT COALESCE(to_regclass('public.fingerprint_associations')::text, '')`).Scan(&tableName).Error; err != nil {
-		return nil, translateError(err)
-	}
-	if strings.TrimSpace(tableName) == "" {
-		return []domainuser.MultiAccountCandidate{}, nil
-	}
-	if err := r.db.WithContext(ctx).Raw(`SELECT COALESCE(to_regclass('public.device_fingerprints')::text, '')`).Scan(&tableName).Error; err != nil {
-		return nil, translateError(err)
-	}
-	if strings.TrimSpace(tableName) == "" {
+	db := r.db.WithContext(ctx)
+	if !db.Migrator().HasTable(&model.FingerprintAssociation{}) || !db.Migrator().HasTable(&model.DeviceFingerprint{}) {
 		return []domainuser.MultiAccountCandidate{}, nil
 	}
 
@@ -239,13 +230,7 @@ func (r *Repo) ListMultiAccountCandidates(ctx context.Context, limit int) ([]dom
 		Reason          string
 	}
 	rows := []row{}
-	query := `
-		WITH association_users AS (
-			SELECT
-				fa.id AS association_id,
-				u.id AS user_id
-			FROM fingerprint_associations fa
-			LEFT JOIN LATERAL jsonb_array_elements_text(
+	userJoin := `LEFT JOIN LATERAL jsonb_array_elements_text(
 				CASE
 					WHEN jsonb_typeof(fa.user_ids_json::jsonb) = 'array' THEN fa.user_ids_json::jsonb
 					ELSE '[]'::jsonb
@@ -256,7 +241,35 @@ func (r *Repo) ListMultiAccountCandidates(ctx context.Context, limit int) ([]dom
 					WHEN user_ids.user_id_text ~ '^[0-9]+$' THEN user_ids.user_id_text::bigint
 					ELSE NULL
 				END
-				AND u.deleted_at IS NULL
+				AND u.deleted_at IS NULL`
+	usersJSON := `COALESCE(
+				json_agg(
+					json_build_object(
+						'id', u.id,
+						'username', u.username,
+						'displayName', COALESCE(u.display_name, ''),
+						'email', COALESCE(u.email, ''),
+						'status', u.status
+					)
+					ORDER BY u.id
+				) FILTER (WHERE u.id IS NOT NULL),
+				'[]'::json
+			)::text`
+	if db.Dialector.Name() == "sqlite" {
+		userJoin = `JOIN json_each(CASE WHEN json_valid(fa.user_ids_json) THEN fa.user_ids_json ELSE '[]' END) AS ids
+			JOIN identity_users u ON u.id = CAST(ids.value AS INTEGER)
+				AND ids.type IN ('integer', 'text') AND CAST(ids.value AS TEXT) NOT GLOB '*[^0-9]*'
+				AND u.deleted_at IS NULL`
+		usersJSON = `json_group_array(json_object(
+			'id', u.id, 'username', u.username, 'displayName', COALESCE(u.display_name, ''),
+			'email', COALESCE(u.email, ''), 'status', u.status
+		) ORDER BY u.id)`
+	}
+	query := fmt.Sprintf(`
+		WITH association_users AS (
+			SELECT DISTINCT fa.id AS association_id, u.id AS user_id
+			FROM fingerprint_associations fa
+			%s
 		),
 		corroborated_associations AS (
 			SELECT DISTINCT au.association_id
@@ -298,40 +311,18 @@ func (r *Repo) ListMultiAccountCandidates(ctx context.Context, limit int) ([]dom
 			fa.detected_at,
 			fa.ignored_at,
 			COALESCE(fa.reason, '') AS reason,
-			COALESCE(
-				json_agg(
-					json_build_object(
-						'id', u.id,
-						'username', u.username,
-						'displayName', COALESCE(u.display_name, ''),
-						'email', COALESCE(u.email, ''),
-						'status', u.status
-					)
-					ORDER BY u.id
-				) FILTER (WHERE u.id IS NOT NULL),
-				'[]'::json
-			)::text AS users_json
+			%s AS users_json
 		FROM fingerprint_associations fa
-		LEFT JOIN LATERAL jsonb_array_elements_text(
-			CASE
-				WHEN jsonb_typeof(fa.user_ids_json::jsonb) = 'array' THEN fa.user_ids_json::jsonb
-				ELSE '[]'::jsonb
-			END
-		) AS user_ids(user_id_text) ON true
-		LEFT JOIN identity_users u
-			ON u.id = CASE
-				WHEN user_ids.user_id_text ~ '^[0-9]+$' THEN user_ids.user_id_text::bigint
-				ELSE NULL
-			END
-			AND u.deleted_at IS NULL
+		JOIN association_users au ON au.association_id = fa.id
+		JOIN identity_users u ON u.id = au.user_id
 		WHERE fa.deleted_at IS NULL
 			AND fa.ignored_at IS NULL
 			AND fa.id IN (SELECT association_id FROM corroborated_associations)
 		GROUP BY fa.id, fa.fingerprint_id, fa.user_ids_json, fa.confidence_score, fa.risk_level, fa.detected_at, fa.ignored_at, fa.reason
 		HAVING count(u.id) >= 2
 		ORDER BY fa.confidence_score DESC, count(u.id) DESC, fa.detected_at DESC
-		LIMIT ?`
-	if err := r.db.WithContext(ctx).Raw(query, limit).Scan(&rows).Error; err != nil {
+		LIMIT ?`, userJoin, usersJSON)
+	if err := db.Raw(query, limit).Scan(&rows).Error; err != nil {
 		return nil, translateError(err)
 	}
 

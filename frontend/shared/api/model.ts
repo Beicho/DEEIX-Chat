@@ -6,11 +6,12 @@ export async function listPublicModelCatalog(): Promise<PublicModelDTO[]> {
   return apiRequest<PublicModelDTO[]>("/api/v1/public/models");
 }
 
-export async function listPublicModels(accessToken: string): Promise<PublicModelDTO[]> {
+export async function listPublicModels(accessToken: string, signal?: AbortSignal): Promise<PublicModelDTO[]> {
   return authedRequest<PublicModelDTO[]>(
     "/api/v1/models",
     {
       accessToken,
+      signal,
     },
     true,
   );

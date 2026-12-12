@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { draftAfterUpload, type PastedDraft } from "@/features/chat/model/paste-to-file";
 import type { PendingAttachment } from "@/features/chat/types/chat-runtime";
 
 const LEGACY_CHAT_COMPOSER_STORAGE_KEY = "deeix-chat:chat-composer:v1";
@@ -29,6 +30,7 @@ type PersistedAttachment = Pick<
   | "ragReady"
   | "ragReason"
   | "ocrUsed"
+  | "ragOptOut"
 >;
 
 type PersistedComposerEntry = {
@@ -70,6 +72,7 @@ function sanitizeAttachments(items: PendingAttachment[]): PersistedAttachment[] 
     ragReady: item.ragReady,
     ragReason: item.ragReason,
     ocrUsed: item.ocrUsed,
+    ragOptOut: item.ragOptOut,
   }));
 }
 
@@ -246,7 +249,7 @@ const ComposerStorageOps = {
     writeComposerStore(storageKey, store);
   },
 
-  appendAttachments(storageKey: string, conversationKey: string, items: PendingAttachment[]) {
+  appendAttachments(storageKey: string, conversationKey: string, items: PendingAttachment[], paste?: PastedDraft) {
     if (items.length === 0) {
       return;
     }
@@ -254,7 +257,7 @@ const ComposerStorageOps = {
     const existing = store[conversationKey];
     const attachments = mergeAttachmentsByFileID(existing?.attachments ?? [], sanitizeAttachments(items));
     store[conversationKey] = {
-      draft: existing?.draft ?? "",
+      draft: draftAfterUpload(existing?.draft ?? "", paste),
       attachments,
       updatedAt: new Date().toISOString(),
     };
@@ -266,16 +269,16 @@ export function resolveConversationComposerKey(conversationID: string | null): s
   return conversationID?.trim() || NEW_CONVERSATION_COMPOSER_KEY;
 }
 
+// 新对话草稿与历史会话草稿同属一个 store（key 为 __new__），"新对话"按钮只切换会话 key，
+// 不删除已持久化的条目；切回新对话时由 hydration 从 storage 恢复，提交时由 setDraft("") 写空清除。
 export function useChatComposerState(
   conversationID: string | null,
   {
     preserveDrafts = true,
-    resetToken = 0,
     storageScope = "",
     transient = false,
   }: {
     preserveDrafts?: boolean;
-    resetToken?: number;
     storageScope?: string;
     transient?: boolean;
   } = {},
@@ -337,19 +340,6 @@ export function useChatComposerState(
     return () => window.removeEventListener("storage", handleStorage);
   }, []);
 
-  React.useEffect(() => {
-    if (resetToken <= 0 || conversationID) {
-      return;
-    }
-    discardPendingPersistence(conversationKey);
-    if (!transient && storageKey) {
-      ComposerStorageOps.removeEntry(storageKey, conversationKey);
-    }
-    setHydratedConversationKey(conversationKey);
-    setHydratedStorageKey(storageKey);
-    setState(createEmptyComposerState(conversationKey));
-  }, [conversationID, conversationKey, discardPendingPersistence, resetToken, storageKey, transient]);
-
   useIsomorphicLayoutEffect(() => {
     const previousStorageKey = activeStorageKeyRef.current;
     const storageAccountChanged = Boolean(previousStorageKey) && previousStorageKey !== storageKey;
@@ -359,7 +349,7 @@ export function useChatComposerState(
       if (!transient && storageKey && !preserveDrafts) {
         ComposerStorageOps.removeEntry(storageKey, conversationKey);
       }
-      setState((prev) => (prev.conversationKey === conversationKey ? prev : createEmptyComposerState(conversationKey)));
+      setState((prev) => (!storageAccountChanged && prev.conversationKey === conversationKey ? prev : createEmptyComposerState(conversationKey)));
       setHydratedConversationKey(conversationKey);
       setHydratedStorageKey(storageKey);
       return;
@@ -389,7 +379,8 @@ export function useChatComposerState(
             item.mimeType === nextState.attachments[index]?.mimeType &&
             item.sizeBytes === nextState.attachments[index]?.sizeBytes &&
             item.processingStatus === nextState.attachments[index]?.processingStatus &&
-            item.processingReady === nextState.attachments[index]?.processingReady,
+            item.processingReady === nextState.attachments[index]?.processingReady &&
+            item.ragOptOut === nextState.attachments[index]?.ragOptOut,
         )
       ) {
         return prev;
@@ -461,16 +452,22 @@ export function useChatComposerState(
     }));
   }, [conversationKey, storageKey]);
 
-  const appendAttachmentsForKey = React.useCallback((targetConversationKey: string, items: PendingAttachment[]) => {
+  const activeComposer = React.useRef({ conversationKey, storageKey });
+  useIsomorphicLayoutEffect(() => {
+    activeComposer.current = { conversationKey, storageKey };
+  }, [conversationKey, storageKey]);
+
+  const appendAttachmentsForKey = React.useCallback((targetConversationKey: string, items: PendingAttachment[], paste?: PastedDraft) => {
     if (items.length === 0) {
       return;
     }
 
-    if (conversationKey === targetConversationKey) {
+    if (activeComposer.current.conversationKey === targetConversationKey && activeComposer.current.storageKey === storageKey) {
       setHydratedConversationKey(targetConversationKey);
       setHydratedStorageKey(storageKey);
       setState((prev) => ({
         ...(prev.conversationKey === targetConversationKey ? prev : createEmptyComposerState(targetConversationKey)),
+        draft: draftAfterUpload(prev.conversationKey === targetConversationKey ? prev.draft : "", paste),
         attachments: mergeAttachmentsByFileID(
           prev.conversationKey === targetConversationKey ? prev.attachments : [],
           items,
@@ -483,8 +480,8 @@ export function useChatComposerState(
       return;
     }
 
-    ComposerStorageOps.appendAttachments(storageKey, targetConversationKey, items);
-  }, [conversationKey, persistenceEnabled, storageKey]);
+    ComposerStorageOps.appendAttachments(storageKey, targetConversationKey, items, paste);
+  }, [persistenceEnabled, storageKey]);
 
   return {
     conversationKey: visibleState.conversationKey,

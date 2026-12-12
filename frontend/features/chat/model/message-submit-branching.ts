@@ -1,6 +1,6 @@
 import { toBranchKey } from "@/features/chat/model/chat-thread";
 import { resolvePersistedPublicID } from "@/features/chat/model/message-submit";
-import type { PendingAttachment, PendingExchange } from "@/features/chat/types/chat-runtime";
+import type { ChatToolOptions, PendingAttachment, PendingExchange } from "@/features/chat/types/chat-runtime";
 import type { ChatAreaMessage } from "@/features/chat/types/messages";
 import type { ConversationDTO, ConversationOptions } from "@/shared/api/conversation.types";
 import type { SkillSummaryDTO } from "@/shared/api/skills.types";
@@ -34,6 +34,7 @@ export type QueuedChatSubmission = BranchScope & {
   platformModelName: string;
   options: ConversationOptions;
   selectedToolIDs: number[];
+  toolOptions: ChatToolOptions;
   selectedSkills: SkillSummaryDTO[];
   selectedKnowledgeBaseIDs: string[];
   htmlVisualPromptEnabled: boolean;

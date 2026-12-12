@@ -117,8 +117,8 @@ func (s *Service) runTemporaryGeneration(
 	}
 
 	messages := cloneLLMMessages(initialInput.Messages)
-	remainingToolCalls := s.resolveMaxToolCallsPerRun()
-	maxLLMCalls := s.resolveMaxLLMCallsPerRun()
+	remainingToolCalls := s.resolveMaxToolCallsPerRun(input.ResearchMaxToolCalls)
+	maxLLMCalls := s.resolveMaxLLMCallsPerRun(input.ResearchMaxLLMCalls)
 	ledger := newToolExecutionLedger()
 	for len(output.ToolCalls) > 0 && llmCallCount < maxLLMCalls && remainingToolCalls > 0 {
 		pending := output.ToolCalls

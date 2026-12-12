@@ -14,6 +14,34 @@ import (
 	"gorm.io/gorm"
 )
 
+func TestListMultiAccountCandidatesSQLite(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.User{}, &model.DeviceFingerprint{}, &model.FingerprintAssociation{}); err != nil {
+		t.Fatal(err)
+	}
+	users := []model.User{{PublicID: "a", Username: "first"}, {PublicID: "b", Username: "second"}}
+	if err := db.Create(&users).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, user := range users {
+		device := model.DeviceFingerprint{UserID: user.ID, FingerprintID: "group", IPAddress: "192.0.2.1"}
+		if err := db.Create(&device).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	entry := model.FingerprintAssociation{FingerprintID: "group", UserIDsJSON: "[1,2]", DetectedAt: time.Now().UTC()}
+	if err := db.Create(&entry).Error; err != nil {
+		t.Fatal(err)
+	}
+	rows, err := NewRepo(db).ListMultiAccountCandidates(t.Context(), 10)
+	if err != nil || len(rows) != 1 || len(rows[0].Users) != 2 || rows[0].Users[1].Username != "second" {
+		t.Fatalf("unexpected account summaries: %+v, err = %v", rows, err)
+	}
+}
+
 func TestListUsersSearchesBeforePagination(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:list_users_search?mode=memory&cache=shared"), &gorm.Config{})
 	if err != nil {

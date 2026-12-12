@@ -439,7 +439,6 @@ func (s *Service) sendMessageInternal(
 		input.ConversationID,
 		branchState,
 		prefetch.snapshot,
-		normalizedBranchReason,
 	); err != nil {
 		if s.logger != nil {
 			s.logger.Warn("conversation_context_load_failed",
@@ -455,8 +454,7 @@ func (s *Service) sendMessageInternal(
 
 	// 构建完整活跃分支路径。完整消息仅在模型路由与滚动快照已解析后按需加载，
 	// 避免默认分支定位和 Prompt 规划分别水合同一批附件与引用。
-	contextMessages := filterBlockedMessages(buildBranchMessagePath(branchState, userMessage))
-	contextMessages = recoverAssistantRetryUserStates(contextMessages)
+	contextMessages := buildModelContextMessages(branchState, userMessage, normalizedBranchReason)
 
 	// 软阈值压缩仍可按配置在响应后异步执行；只有当前请求已经越过所选模型的
 	// 有效输入预算时，才同步生成滚动快照，避免本轮先被静默截断、下一轮才补摘要。
@@ -566,7 +564,7 @@ func (s *Service) sendMessageInternal(
 	}
 	if imageProcessing.Routed {
 		toolRuntime = toolRuntime.withoutAttachmentProcessor()
-		if len(toolCallRows) >= s.resolveMaxToolCallsPerRun() {
+		if len(toolCallRows) >= s.resolveMaxToolCallsPerRun(input.ResearchMaxToolCalls) {
 			toolRuntime = toolRuntime.withoutDefinitions()
 		}
 	}
@@ -934,7 +932,7 @@ func (s *Service) sendMessageInternal(
 	}
 	sendSpan.SetAttributes(promptShapeTraceAttributes("conversation.prompt", initialPromptShape)...)
 
-	maxLLMCalls := s.resolveMaxLLMCallsPerRun()
+	maxLLMCalls := s.resolveMaxLLMCallsPerRun(input.ResearchMaxLLMCalls)
 	llmRequestCount := 0
 	firstVisibleDeltaLatencyMS := int64(0)
 	visibleDeltaCount := 0
@@ -1382,7 +1380,7 @@ func (s *Service) sendMessageInternal(
 		usageAccumulator.setObservedUsage(totalUsage)
 	}
 	totalServerSideToolUsage = addServerSideToolUsage(nil, upstreamOutput.ServerSideToolUsage)
-	remainingToolCalls := max(s.resolveMaxToolCallsPerRun()-len(imageProcessing.Rows), 0)
+	remainingToolCalls := max(s.resolveMaxToolCallsPerRun(input.ResearchMaxToolCalls)-len(imageProcessing.Rows), 0)
 	llmCallCount := llmRequestCount
 	toolLedger := newToolExecutionLedger()
 	toolHistoryTrimmedForRun := false

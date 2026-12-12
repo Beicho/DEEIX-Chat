@@ -51,6 +51,14 @@ export type ModelOptionControl = {
   locked?: boolean;
 };
 
+export type ChatToolOptions = {
+  confirmedToolIDs: number[];
+  webSearchEnabled: boolean;
+  codeSandboxEnabled: boolean;
+  researchMaxLLMCalls: number;
+  researchMaxToolCalls: number;
+};
+
 export type PendingAttachment = {
   fileID: string;
   fileName: string;
@@ -70,6 +78,7 @@ export type PendingAttachment = {
   ragReason?: string;
   ocrUsed?: boolean;
   ragOptOut?: boolean;
+  localFile?: File;
 };
 
 export type UploadingAttachment = {

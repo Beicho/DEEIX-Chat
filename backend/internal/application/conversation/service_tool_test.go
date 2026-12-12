@@ -82,6 +82,18 @@ func TestResolveMaxLLMCallsPerRunRequiresFollowUpRound(t *testing.T) {
 	}
 }
 
+func TestResearchCallLimitsRespectServerCeilings(t *testing.T) {
+	svc := &Service{cfg: config.NewRuntime(config.Config{MCPMaxLLMCallsPerRun: 6, MCPMaxToolCallsPerRun: 9})}
+	for _, test := range []struct{ requested, llm, tools int }{{0, 6, 9}, {1, 2, 1}, {4, 4, 4}, {20, 6, 9}} {
+		if got := svc.resolveMaxLLMCallsPerRun(test.requested); got != test.llm {
+			t.Errorf("LLM limit for %d = %d, want %d", test.requested, got, test.llm)
+		}
+		if got := svc.resolveMaxToolCallsPerRun(test.requested); got != test.tools {
+			t.Errorf("tool limit for %d = %d, want %d", test.requested, got, test.tools)
+		}
+	}
+}
+
 func TestValidateSelectedToolIDsUsesRuntimeLimit(t *testing.T) {
 	service := &Service{cfg: config.NewRuntime(config.Config{MCPMaxSelectedToolsPerMessage: 2})}
 

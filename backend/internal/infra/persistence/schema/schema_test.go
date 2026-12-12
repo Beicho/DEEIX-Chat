@@ -27,6 +27,32 @@ func (legacyMCPTool) TableName() string {
 	return "mcp_tools"
 }
 
+func TestMigratePreservesCheckInsAndAddsExternalBillingTables(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.CheckInRecord{}); err != nil {
+		t.Fatal(err)
+	}
+	record := model.CheckInRecord{UserID: 42, CheckInDate: time.Now().UTC(), RewardNanousd: 10_000_000}
+	if err := db.Create(&record).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	var saved model.CheckInRecord
+	if err := db.First(&saved, record.ID).Error; err != nil || saved.RewardNanousd != record.RewardNanousd {
+		t.Fatalf("check-in lost during migration: %+v, err = %v", saved, err)
+	}
+	for _, table := range []any{&model.ExternalAccountLink{}, &model.ExternalTransfer{}} {
+		if !db.Migrator().HasTable(table) {
+			t.Fatalf("missing table for %T", table)
+		}
+	}
+}
+
 func TestMigrateLeavesLegacyMCPToolMetadataPendingConfirmation(t *testing.T) {
 	dbName := strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())
 	db, err := gorm.Open(sqlite.Open("file:"+dbName+"?mode=memory&cache=shared"), &gorm.Config{})

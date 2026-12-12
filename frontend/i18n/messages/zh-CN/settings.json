@@ -121,7 +121,17 @@
         "medium": "中等",
         "semibold": "半粗",
         "bold": "粗体"
-      }
+      },
+      "toastPosition": "通知位置",
+      "toastPositionOption": {
+        "top-left": "左上",
+        "top-center": "顶部居中",
+        "top-right": "右上",
+        "bottom-left": "左下",
+        "bottom-center": "底部居中",
+        "bottom-right": "右下"
+      },
+      "toastPositionPreview": "通知会显示在这里"
     },
     "avatarDialog": {
       "title": "编辑头像",
@@ -219,7 +229,7 @@
         "copiedLabel": "{label}已复制",
         "copyFailed": "复制失败",
         "copyManually": "请手动选择内容复制。",
-        "debugCode": "开发验证码：{code}"
+        "debugCode": "测试验证码：{code}"
       },
       "password": {
         "title": {
@@ -389,7 +399,7 @@
     "input": {
       "sectionTitle": "输入与发送",
       "shortcutTitle": "发送快捷键",
-      "shortcutDescription": "当前平台使用 {shortcut} 提交消息。",
+      "shortcutDescription": "当前平台使用 {shortcut} 提交消息，消息编辑也用同一按键保存。",
       "heightTitle": "输入区域高度",
       "heightDescription": "控制输入框自动扩展时允许占用的最大高度。",
       "height": {
@@ -543,6 +553,25 @@
     "selfMode": {
       "title": "计费模式",
       "value": "自用模式"
+    },
+    "activity": {
+      "title": "过去一年活跃概览",
+      "tokens": "Tokens",
+      "requests": "请求",
+      "peakDayTokens": "单日最高 Tokens",
+      "currentStreak": "当前连续活跃",
+      "longestStreak": "最长连续活跃",
+      "totalActiveDays": "活跃天数",
+      "dayCount": "{count} 天",
+      "totalRequests": "过去一年共发起 {count} 次模型请求",
+      "less": "较少",
+      "more": "较多",
+      "empty": "过去一年还没有活跃记录",
+      "loadFailed": "活跃度加载失败",
+      "tooltip": {
+        "requests": "请求",
+        "tokens": "Tokens"
+      }
     },
     "usageTrend": {
       "dailyTitle": "按天用量趋势",

@@ -1,9 +1,9 @@
 import { authedRequest } from "@/shared/api/authed-client";
-import { readAccessToken } from "@/shared/auth/session";
+import { resolveAccessToken } from "@/shared/auth/resolve-access-token";
 import type { CheckInStatus, CheckInClaim } from "../types/checkin";
 
 export async function getCheckInStatus(): Promise<CheckInStatus> {
-  const accessToken = readAccessToken();
+  const accessToken = await resolveAccessToken();
   if (!accessToken) throw new Error("Not authenticated");
 
   const response = await authedRequest<{ checkIn: CheckInStatus }>(
@@ -14,7 +14,7 @@ export async function getCheckInStatus(): Promise<CheckInStatus> {
 }
 
 export async function claimDailyCheckIn(): Promise<CheckInClaim> {
-  const accessToken = readAccessToken();
+  const accessToken = await resolveAccessToken();
   if (!accessToken) throw new Error("Not authenticated");
 
   const response = await authedRequest<{ checkIn: CheckInClaim }>(

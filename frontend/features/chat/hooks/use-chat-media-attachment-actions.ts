@@ -89,7 +89,7 @@ export function useChatMediaAttachmentActions({
         modelOptions.find((item) => item.videoExtension?.enabled);
 
       if (!extensionModel) {
-        toast.error(t("submit.mediaMode.blockedDescriptions.video_extension_unsupported"));
+        toast.error(t("submit.mediaInputBlocked.video_extension_unsupported"));
         return;
       }
 

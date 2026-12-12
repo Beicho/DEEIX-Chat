@@ -77,7 +77,6 @@
     "openSidebar": "Open sidebar",
     "toggleSidebar": "Toggle sidebar",
     "settings": "Settings",
-    "announcements": "Announcements",
     "language": "Language",
     "upgradePlan": "Upgrade plan",
     "admin": "Admin",
@@ -160,5 +159,11 @@
   },
   "network": {
     "offline": "You are offline. Some actions will continue after the connection returns."
-  }
+  },
+  "shortcuts": "Keyboard shortcuts",
+  "shortcutSend": "Send message",
+  "shortcutNewline": "New line",
+  "shortcutSearch": "Search conversations",
+  "shortcutStop": "Stop generating",
+  "shortcutHelp": "Show shortcuts"
 }

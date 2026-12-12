@@ -77,7 +77,6 @@
     "openSidebar": "打开侧边栏",
     "toggleSidebar": "切换侧边栏",
     "settings": "设置",
-    "announcements": "公告",
     "language": "语言",
     "upgradePlan": "升级计划",
     "admin": "管理控制台",
@@ -160,5 +159,11 @@
   },
   "network": {
     "offline": "当前处于离线状态，部分操作会在网络恢复后继续。"
-  }
+  },
+  "shortcuts": "快捷键",
+  "shortcutSend": "发送消息",
+  "shortcutNewline": "换行",
+  "shortcutSearch": "搜索会话",
+  "shortcutStop": "停止生成",
+  "shortcutHelp": "查看快捷键"
 }

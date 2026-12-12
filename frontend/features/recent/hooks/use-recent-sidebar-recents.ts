@@ -592,7 +592,7 @@ export function useRecentSidebarRecentsController(): SidebarRecentsControllerVal
       const projectIDValue = projectID?.trim() || "";
       const results = await runBulkActionInChunks({
         items: publicIDs,
-        title: t("labelMenu.bulk.pending"),
+        title: t("dialogs.bulk.pending"),
         runChunk: (conversationPublicIDs) => batchSetConversationProject(token, {
           conversationPublicIDs,
           projectID: projectIDValue,

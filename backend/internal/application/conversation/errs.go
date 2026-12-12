@@ -11,6 +11,8 @@ var (
 	ErrConversationNotFound = errors.New("conversation not found")
 	// ErrConversationEventNotFound 对话事件日志不存在。
 	ErrConversationEventNotFound = errors.New("conversation event not found")
+	// ErrToolCallNotFound 工具调用不存在或当前用户无权访问。
+	ErrToolCallNotFound = errors.New("tool call not found")
 	// ErrConversationShareNotFound 会话分享不存在、已关闭或原会话已删除。
 	ErrConversationShareNotFound = errors.New("conversation share not found")
 	// ErrInvalidConversationShare 会话分享请求不合法。
@@ -99,6 +101,14 @@ var (
 	ErrMessageForkTargetInvalid = errors.New("invalid message fork target")
 	// ErrMessageForkHistoryIncomplete 消息祖先链超过安全上限或已损坏，无法完整 fork。
 	ErrMessageForkHistoryIncomplete = errors.New("message fork history incomplete")
+	// ErrMessageDeleteTargetInvalid 当前消息角色不允许删除。
+	ErrMessageDeleteTargetInvalid = errors.New("invalid message delete target")
+	// ErrMessageDeleteStateInvalid 当前消息状态不允许删除。
+	ErrMessageDeleteStateInvalid = repository.ErrMessageDeleteStateInvalid
+	// ErrMessageDeleteRootInvalid 会话第一条消息不允许删除，否则历史将以助手消息开头。
+	ErrMessageDeleteRootInvalid = repository.ErrMessageDeleteRootInvalid
+	// ErrMessageParentDeleted 父消息已被删除，无法再挂在其下创建新消息。
+	ErrMessageParentDeleted = repository.ErrMessageParentDeleted
 	// ErrModelRouteNotConfigured 模型路由未配置。
 	ErrModelRouteNotConfigured = errors.New("model route not configured")
 	// ErrModelAccessDenied 当前用户无权使用此模型。

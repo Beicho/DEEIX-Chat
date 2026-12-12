@@ -1,15 +1,11 @@
 "use client";
 
-import * as React from "react";
-import { Ellipsis, PencilLine, SquareCheckBig, Trash2, Zap } from "lucide-react";
+import { DatabaseZap, Ellipsis, PencilLine, SquareCheckBig, Trash2, Zap } from "lucide-react";
 import { useTranslations } from "next-intl";
-
-import { resolveFileIcon } from "@/shared/lib/file-display";
+import * as React from "react";
+import { AnimatedText } from "@/components/ui/animated-text";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { CenteredEmptyState } from "@/components/ui/empty-state";
-import { AnimatedText } from "@/components/ui/animated-text";
-import { Spinner } from "@/components/ui/spinner";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -17,10 +13,14 @@ import {
   DropdownMenuItemIcon,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { CenteredEmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
-import { useLoadMoreSentinel } from "@/shared/hooks/use-load-more-sentinel";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { FileObjectDTO } from "@/shared/api/file.types";
+import { useLoadMoreSentinel } from "@/shared/hooks/use-load-more-sentinel";
+import { resolveFileIcon } from "@/shared/lib/file-display";
+import { canManuallyVectorizeFile, isVectorIndexOutdated } from "@/shared/lib/file-processing";
 
 type SidebarListProps = {
   items: FileObjectDTO[];
@@ -30,6 +30,7 @@ type SidebarListProps = {
   loadingMore: boolean;
   hasMore: boolean;
   syncing: boolean;
+  vectorizingFileIDs: string[];
   renamingFileID: string | null;
   renameValue: string;
   onSelect: (fileID: string) => void;
@@ -39,6 +40,7 @@ type SidebarListProps = {
   onRenameValueChange: (value: string) => void;
   onRenameCommit: (fileID: string, currentFileName: string) => void;
   onRenameCancel: () => void;
+  onVectorize: (fileID: string) => void;
   onDeleteRequest: (item: FileObjectDTO) => void;
 };
 
@@ -46,6 +48,8 @@ function SidebarListItem({
   item,
   selected,
   checked,
+  vectorizing,
+  vectorizationBusy,
   renaming,
   renameValue,
   onSelect,
@@ -54,11 +58,14 @@ function SidebarListItem({
   onRenameValueChange,
   onRenameCommit,
   onRenameCancel,
+  onVectorize,
   onDeleteRequest,
 }: {
   item: FileObjectDTO;
   selected: boolean;
   checked: boolean;
+  vectorizing: boolean;
+  vectorizationBusy: boolean;
   renaming: boolean;
   renameValue: string;
   onSelect: (fileID: string) => void;
@@ -67,11 +74,13 @@ function SidebarListItem({
   onRenameValueChange: (value: string) => void;
   onRenameCommit: (fileID: string, currentFileName: string) => void;
   onRenameCancel: () => void;
+  onVectorize: (fileID: string) => void;
   onDeleteRequest: (item: FileObjectDTO) => void;
 }) {
   const t = useTranslations("files");
   const fileIcon = resolveFileIcon(item);
   const showsRetrievalStatus = item.fileCategory !== "image" && item.embedStatus === "ready";
+  const vectorizable = canManuallyVectorizeFile(item);
   const [actionsMenuOpen, setActionsMenuOpen] = React.useState(false);
 
   if (renaming) {
@@ -101,7 +110,7 @@ function SidebarListItem({
 
   return (
     <div
-      className="group relative h-8 w-full max-w-full min-w-0 overflow-hidden rounded-md"
+      className="group relative h-10 w-full md:h-8 max-w-full min-w-0 overflow-hidden rounded-md"
       data-animated-text-scroll-trigger
     >
       <Checkbox
@@ -115,10 +124,13 @@ function SidebarListItem({
         type="button"
         variant="ghost"
         className={cn(
-          "h-8 w-full max-w-full justify-start gap-2 overflow-hidden rounded-md py-0 pl-7 text-left text-xs font-normal shadow-none",
+          "h-10 w-full max-w-full justify-start md:h-8 gap-2 overflow-hidden rounded-md py-0 pl-7 text-left text-xs font-normal shadow-none",
+          showsRetrievalStatus ? "pr-16" : "pr-11",
           actionsMenuOpen
-            ? showsRetrievalStatus ? "pr-18" : "pr-12"
-            : showsRetrievalStatus ? "pr-7 group-hover:pr-18" : "pr-2 group-hover:pr-12",
+            ? showsRetrievalStatus ? "md:pr-18" : "md:pr-12"
+            : showsRetrievalStatus
+              ? "md:pr-7 md:group-hover:pr-18 md:group-focus-within:pr-18"
+              : "md:pr-2 md:group-hover:pr-12 md:group-focus-within:pr-12",
           selected ? "bg-accent text-accent-foreground hover:bg-accent" : "text-foreground hover:bg-accent/65 hover:text-foreground",
         )}
         onClick={() => onSelect(item.fileID)}
@@ -150,10 +162,10 @@ function SidebarListItem({
 
         <div
           className={cn(
-            "flex items-center gap-0.5 overflow-hidden transition-[max-width,opacity] duration-150",
+            "pointer-events-auto flex items-center gap-0.5 overflow-hidden transition-[max-width,opacity] duration-150",
             actionsMenuOpen
               ? "pointer-events-auto max-w-11 opacity-100"
-              : "pointer-events-none max-w-0 opacity-0 group-hover:pointer-events-auto group-hover:max-w-11 group-hover:opacity-100",
+              : "md:pointer-events-none md:max-w-0 md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:max-w-11 md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:max-w-11 md:group-focus-within:opacity-100",
           )}
         >
           <DropdownMenu modal={false} open={actionsMenuOpen} onOpenChange={setActionsMenuOpen}>
@@ -162,13 +174,12 @@ function SidebarListItem({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="size-5 shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="size-9 shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground md:size-5"
                 aria-label={t("actions.moreActions")}
                 onClick={(event) => {
                   event.preventDefault();
                   event.stopPropagation();
                 }}
-                tabIndex={-1}
               >
                 <Ellipsis className="size-3" strokeWidth={1} />
               </Button>
@@ -192,6 +203,27 @@ function SidebarListItem({
                 <DropdownMenuItemIcon icon={PencilLine} />
                 {t("actions.rename")}
               </DropdownMenuItem>
+              {vectorizable ? (
+                <DropdownMenuItem
+                  disabled={vectorizationBusy}
+                  onSelect={() => onVectorize(item.fileID)}
+                >
+                  {vectorizing ? (
+                    <Spinner className="size-4 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <DropdownMenuItemIcon icon={DatabaseZap} />
+                  )}
+                  {t(isVectorIndexOutdated(item) ? "actions.updateIndex" : "actions.vectorize")}
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                variant="destructive"
+                className="md:hidden"
+                onSelect={() => onDeleteRequest(item)}
+              >
+                <DropdownMenuItemIcon icon={Trash2} />
+                {t("actions.delete")}
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -199,14 +231,13 @@ function SidebarListItem({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-5 shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="hidden size-5 shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground md:inline-flex"
             aria-label={t("actions.delete")}
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
               onDeleteRequest(item);
             }}
-            tabIndex={-1}
           >
             <Trash2 className="size-3" strokeWidth={1} />
           </Button>
@@ -224,6 +255,7 @@ export function SidebarList({
   loadingMore,
   hasMore,
   syncing,
+  vectorizingFileIDs,
   renamingFileID,
   renameValue,
   onSelect,
@@ -233,11 +265,13 @@ export function SidebarList({
   onRenameValueChange,
   onRenameCommit,
   onRenameCancel,
+  onVectorize,
   onDeleteRequest,
 }: SidebarListProps) {
   const t = useTranslations("files");
   const scrollAreaRef = React.useRef<HTMLDivElement | null>(null);
   const selectedFileIDSet = React.useMemo(() => new Set(selectedFileIDs), [selectedFileIDs]);
+  const vectorizingFileIDSet = React.useMemo(() => new Set(vectorizingFileIDs), [vectorizingFileIDs]);
 
   const loadMoreRef = useLoadMoreSentinel<HTMLDivElement>({
     enabled: hasMore && !loading && !loadingMore,
@@ -283,6 +317,8 @@ export function SidebarList({
                   item={item}
                   selected={isSelected}
                   checked={isChecked}
+                  vectorizing={vectorizingFileIDSet.has(item.fileID)}
+                  vectorizationBusy={vectorizingFileIDs.length > 0}
                   renaming={isRenaming}
                   renameValue={renameValue}
                   onSelect={onSelect}
@@ -291,6 +327,7 @@ export function SidebarList({
                   onRenameValueChange={onRenameValueChange}
                   onRenameCommit={onRenameCommit}
                   onRenameCancel={onRenameCancel}
+                  onVectorize={onVectorize}
                   onDeleteRequest={onDeleteRequest}
                 />
               );

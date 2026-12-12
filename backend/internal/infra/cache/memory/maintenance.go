@@ -22,6 +22,11 @@ func (c *Cache) maybeSweepLocked(now time.Time) {
 }
 
 func (c *Cache) sweepExpiredLocked(now time.Time) {
+	for key, item := range c.proofs {
+		if !now.Before(item.expiresAt) {
+			delete(c.proofs, key)
+		}
+	}
 	for key, item := range c.settings {
 		if now.After(item.expiresAt) {
 			delete(c.settings, key)

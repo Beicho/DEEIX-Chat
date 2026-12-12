@@ -18,6 +18,7 @@ type PermissionGroupSelectorProps = {
   matchedIDs?: number[];
   disabled?: boolean;
   loading?: boolean;
+  triggerPrefix?: string;
   placeholder: string;
   emptyLabel: string;
   autoBadgeLabel: string;
@@ -30,6 +31,7 @@ export function PermissionGroupSelector({
   matchedIDs = [],
   disabled,
   loading,
+  triggerPrefix,
   placeholder,
   emptyLabel,
   autoBadgeLabel,
@@ -59,7 +61,7 @@ export function PermissionGroupSelector({
 
   return (
     <div className="min-w-0">
-      <Popover>
+      <Popover modal>
         <PopoverTrigger asChild>
           <Button
             type="button"
@@ -68,13 +70,16 @@ export function PermissionGroupSelector({
             disabled={disabled || loading}
             className="h-8 w-full justify-between gap-2 border-input/40 bg-transparent px-3 py-1 text-xs font-normal hover:bg-transparent focus-visible:border-ring/60 focus-visible:ring-[1px] focus-visible:ring-ring/40 has-[>svg]:px-3"
           >
+            {triggerPrefix ? (
+              <span className="shrink-0 text-muted-foreground">{triggerPrefix}</span>
+            ) : null}
             <span className={cn("min-w-0 flex-1 truncate text-left", selectedLabel ? "text-foreground/75" : "text-muted-foreground")}>
               {triggerLabel}
             </span>
             <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground opacity-50" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-[320px] p-1">
+        <PopoverContent align="start" className="max-h-[var(--radix-popover-content-available-height)] w-[min(320px,calc(100vw-1rem))] overflow-y-auto p-1">
           <div className="max-h-64 overflow-y-auto py-1">
             {groups.length === 0 ? (
               <div className="px-2 py-6 text-center text-xs text-muted-foreground">
